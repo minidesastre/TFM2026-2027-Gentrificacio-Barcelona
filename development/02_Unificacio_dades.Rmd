@@ -1,0 +1,417 @@
+---
+title: "Unificació i transformació de les dades"
+lang: ca
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    number_sections: false
+---
+
+Aquest document és la continuació de l'anàlisi exploratòria realitzada en el document `01_EDA_dades_originals.Rmd` i té com a objectiu el tractament, la transformació i la integració dels quatre conjunts de dades seleccionats.
+
+A partir de les decisions adoptades durant l'EDA inicial, es calculen els indicadors demogràfics i socioeconòmics per obtenir un conjunt de dades unificat a escala de barri i any.
+
+Per executar aquest document, cal disposar prèviament de l'objecte `datasets` i de la funció `obtenir_numeric()`, definits en el document anterior.
+
+## Llibreries
+
+```{r llibreries}
+
+library(dplyr)
+library(tidyr)
+library(purrr)
+
+```
+
+Donat que els conjunts de dades originals presenten diferents estructures, es realitza un procés d'homogeneïtzació de les variables comunes. En concret, s'unifiquen els identificadors temporals i territorials i es filtren els registres corresponents als 73 barris de Barcelona durant el període 2015–2023.
+
+
+
+## 1. Homogeneïtzació de les dades
+
+
+
+
+```{r homogeneitzacio}
+periode_estudi <- 2015:2023
+barris_estudi <- 1:73
+
+stopifnot(
+  exists("datasets"),
+  exists("obtenir_numeric", mode = "function")
+)
+
+# Homogeneïtzació de les claus temporals i territorials
+homogeneitzar_dades <- function(df) {
+  
+  if ("Data_Referencia" %in% names(df)) {
+    
+    df <- df %>%
+      mutate(Any = lubridate::year(as.Date(Data_Referencia))) %>%
+      select(-Data_Referencia)
+    
+  } else {
+    
+    df <- df %>%
+      mutate(Any = as.integer(as.character(Any)))
+    
+  }
+  
+  df %>%
+    mutate(Codi_Barri = as.integer(as.character(Codi_Barri))) %>%
+    filter(
+      Any %in% periode_estudi,
+      Codi_Barri %in% barris_estudi
+    )
+}
+
+datasets_preparats <- map(datasets, homogeneitzar_dades)
+
+```
+
+Un cop homogeneïtzats els conjunts de dades, es calculen els quatre indicadors seleccionats per a l'estudi de la gentrificació. Per tal de poder comparar els barris, s'agreguen les dades a escala de barri i any, tenint en compte les característiques de cadascun dels factors.
+
+
+
+
+## 2. Construcció dels indicadors
+
+```{r funcio-percentatge}
+calcular_percentatge <- function(valor, total) {
+  if_else(total > 0, valor / total * 100, NA_real_)
+}
+
+```
+
+
+
+
+### 2.1. Edat
+
+Pel que fa al factor edat, es calcula el percentatge de població compresa entre els 25 i els 39 anys respecte al total de població de cadascun dels barris. Aquest grup està format per tres intervals quinquennals: de 25 a 29 anys, de 30 a 34 anys i de 35 a 39 anys.
+
+```{r edat}
+
+datasets_preparats[['Edat']] %>% distinct(EDAT_Q) %>% arrange(EDAT_Q) %>% print()
+grups_edat <- c(5, 6, 7)
+
+indicador_edat <- datasets_preparats[['Edat']] %>%
+  mutate(Valor = obtenir_numeric(Valor)) %>%
+  group_by(Any, Codi_Barri) %>%
+  summarise(Poblacio_Total = sum(Valor, na.rm = TRUE),
+            Poblacio_25_39 = sum(Valor[EDAT_Q %in% grups_edat]),
+            .groups = 'drop') %>%
+  mutate(Perc_Edat = calcular_percentatge(Poblacio_25_39, Poblacio_Total))
+
+```
+
+```{r comprovacio-categories-edat}
+# Comprovació de les categories de les variables
+# abans de calcular els indicadors poblacionals
+
+categories_edat <- datasets_preparats[["Edat"]] %>%
+  distinct(EDAT_Q) %>%
+  arrange(EDAT_Q)
+
+categories_sexe <- datasets_preparats[["Edat"]] %>%
+  distinct(SEXE) %>%
+  arrange(SEXE)
+
+categories_aeb <- datasets_preparats[["Edat"]] %>%
+  distinct(AEB) %>%
+  arrange(AEB)
+
+categories_edat
+categories_sexe
+categories_aeb
+```
+
+
+
+
+### 2.2. Nivell educatiu
+
+Pel que fa al nivell educatiu, s'ha seleccionat el percentatge de població amb estudis superiors, categoria que inclou els estudis universitaris i els cicles formatius de grau superior.
+
+A més, es calculen els percentatges de la resta de categories educatives amb l'objectiu de disposar d'una visió més completa de la distribució del nivell educatiu de la població dels barris. Per al càlcul dels percentatges s'utilitza la població de referència del mateix conjunt de dades, incloent-hi la categoria «No consta».
+
+
+```{r educacio}
+# Segons el diccionari pad_dimensions.csv:
+# 1: Sense estudis
+# 2: Estudis primaris
+# 3: Estudis secundaris obligatoris
+# 4: Estudis secundaris postobligatoris
+# 5: Estudis universitaris i CFGS
+# 6: No consta
+indicador_educacio <- datasets_preparats[["Nivell_educatiu"]] %>%
+  mutate(Valor = obtenir_numeric(Valor)) %>%
+  group_by(Any, Codi_Barri) %>%
+  summarise(
+    Poblacio_Ref_Educacio = sum(Valor, na.rm = TRUE),
+
+    Poblacio_Sense_Estudis = sum(
+      Valor[NIV_EDUCA_esta == 1], na.rm = TRUE),
+
+    Poblacio_Estudis_Primaris = sum(
+      Valor[NIV_EDUCA_esta == 2], na.rm = TRUE),
+
+    Poblacio_Secundaris_Obligatoris = sum(
+      Valor[NIV_EDUCA_esta == 3], na.rm = TRUE),
+
+    Poblacio_Secundaris_Postobligatoris = sum(
+      Valor[NIV_EDUCA_esta == 4], na.rm = TRUE),
+
+    Poblacio_Estudis_Superiors = sum(
+      Valor[NIV_EDUCA_esta == 5], na.rm = TRUE),
+
+    Poblacio_Educacio_No_Consta = sum(
+      Valor[NIV_EDUCA_esta == 6], na.rm = TRUE),
+
+    Registres_Educacio = n(),
+    Registres_Educacio_Absents = sum(is.na(Valor)),
+
+    .groups = "drop"
+  ) %>%
+  mutate(
+    Perc_Sense_Estudis = calcular_percentatge(
+      Poblacio_Sense_Estudis, Poblacio_Ref_Educacio),
+
+    Perc_Estudis_Primaris = calcular_percentatge(
+      Poblacio_Estudis_Primaris, Poblacio_Ref_Educacio),
+
+    Perc_Secundaris_Obligatoris = calcular_percentatge(
+      Poblacio_Secundaris_Obligatoris, Poblacio_Ref_Educacio),
+
+    Perc_Secundaris_Postobligatoris = calcular_percentatge(
+      Poblacio_Secundaris_Postobligatoris, Poblacio_Ref_Educacio),
+
+    Perc_Estudis_Superiors = calcular_percentatge(
+      Poblacio_Estudis_Superiors, Poblacio_Ref_Educacio),
+
+    Perc_Educacio_No_Consta = calcular_percentatge(
+      Poblacio_Educacio_No_Consta, Poblacio_Ref_Educacio),
+
+    Perc_Registres_Educacio_Absents = calcular_percentatge(
+      Registres_Educacio_Absents, Registres_Educacio)
+  )
+
+summary(indicador_educacio)
+
+
+
+```
+
+### 2.3. País de naixement
+
+A partir de les categories disponibles en el conjunt de dades original, s'agrupa la població segons el seu lloc de naixement en dues categories principals: població nascuda a Espanya i a la resta de països de la Unió Europea, i població nascuda a la resta del món.
+
+Els registres en què no consta el lloc de naixement es mantenen de forma separada i no s'inclouen en el denominador utilitzat per calcular els percentatges de les dues categories principals.
+
+```{r naixement}
+datasets_preparats[['Pais_naixement']] %>%
+  distinct(LLOC_NAIX) %>% arrange(LLOC_NAIX) %>% print()
+
+codis_espanya_ue <- 1:4
+codis_resta_mon <- 5
+codis_no_consta <- 6
+
+indicador_naixement <- datasets_preparats[["Pais_naixement"]] %>%
+  mutate(Valor = obtenir_numeric(Valor)) %>%
+  group_by(Any, Codi_Barri) %>%
+  summarise(
+    Poblacio_Espanya_UE = sum(
+      Valor[LLOC_NAIX %in% codis_espanya_ue],
+      na.rm = TRUE
+    ),
+    Poblacio_Resta_Mon = sum(
+      Valor[LLOC_NAIX %in% codis_resta_mon],
+      na.rm = TRUE
+    ),
+    Poblacio_No_Classificada = sum(
+      Valor[LLOC_NAIX %in% codis_no_consta],
+      na.rm = TRUE
+    ),
+    Registres_Naixement = n(),
+    Registres_Naixement_Absents = sum(is.na(Valor)),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    Poblacio_Classificada = Poblacio_Espanya_UE +
+      Poblacio_Resta_Mon,
+      
+    Perc_Espanya_UE = calcular_percentatge(
+      Poblacio_Espanya_UE, Poblacio_Classificada
+    ),
+    
+    Perc_Resta_Mon = calcular_percentatge(
+      Poblacio_Resta_Mon, Poblacio_Classificada
+    ),
+    
+    Perc_Registres_Naixement_Absents = calcular_percentatge(
+      Registres_Naixement_Absents, Registres_Naixement
+    )
+  )
+
+summary(indicador_naixement)
+
+```
+
+### 2.4. Renda
+
+Donat que les dades de renda es troben desagregades a escala de secció censal, es calcula la mitjana aritmètica dels valors de renda mitjana per persona de les seccions censals que formen part de cada barri.
+
+Cal tenir en compte que aquest indicador representa una mitjana territorial de les seccions censals i no una renda mitjana ponderada pel nombre d'habitants.
+
+```{r renda}
+
+indicador_renda <- datasets_preparats[['Renda']] %>%
+  mutate(Import_Euros = obtenir_numeric(Import_Euros)) %>%
+  group_by(Any, Codi_Barri) %>%
+  summarise(Renda_Mitjana_Seccions = mean(Import_Euros),
+            Nombre_Seccions = n_distinct(Seccio_Censal),
+            .groups = 'drop')
+
+```
+
+## 3. Unificació dels datasets
+
+Un cop calculats els quatre indicadors, es procedeix a la integració dels diferents conjunts de dades mitjançant les variables `Any` i `Codi_Barri` com a claus d'unió.
+
+Prèviament, es comprova que cadascun dels conjunts de dades contingui una única observació per a cada combinació de barri i any, per tal d'evitar la duplicació dels registres durant el procés d'integració.
+
+```{r unificacio}
+estructura_base <- expand_grid(Any = periode_estudi, Codi_Barri = barris_estudi)
+indicadors <- list(Edat = indicador_edat, Educacio = indicador_educacio,
+                   Naixement = indicador_naixement, Renda = indicador_renda)
+
+comprovacio_claus <- imap_dfr(indicadors, function(df, nom) {
+  claus <- df %>% count(Any, Codi_Barri)
+  tibble(Dataset = nom, Registres = nrow(df),
+         Combinacions_Uniques = nrow(claus),
+         Claus_Duplicades = sum(claus$n > 1),
+         Combinacions_Absents = nrow(anti_join(estructura_base, df,
+                                              by = c('Any', 'Codi_Barri'))))
+})
+print(comprovacio_claus)
+stopifnot(all(comprovacio_claus$Claus_Duplicades == 0))
+
+informacio_barris <- datasets_preparats[['Edat']] %>%
+  select(Any, Codi_Barri, Nom_Barri, Codi_Districte, Nom_Districte) %>% distinct()
+
+# relationship requereix dplyr >= 1.1.1
+claus_unio <- c('Any', 'Codi_Barri')
+dades_unificades <- estructura_base %>%
+  left_join(informacio_barris, by = claus_unio, relationship = 'one-to-one') %>%
+  left_join(indicador_edat, by = claus_unio, relationship = 'one-to-one') %>%
+  left_join(indicador_educacio, by = claus_unio, relationship = 'one-to-one') %>%
+  left_join(indicador_naixement, by = claus_unio, relationship = 'one-to-one') %>%
+  left_join(indicador_renda, by = claus_unio, relationship = 'one-to-one') %>%
+  arrange(Codi_Barri, Any)
+
+```
+
+## 4. Validació del dataset resultant
+
+Un cop obtingut el conjunt de dades unificat, es realitzen diferents comprovacions per verificar-ne la qualitat i la coherència. En concret, es revisen les dimensions, la cobertura temporal i territorial, la presència de registres duplicats, els valors absents i la validesa dels percentatges calculats.
+
+El conjunt de dades resultant ha de contenir 657 observacions, corresponents als 73 barris de Barcelona durant els nou anys que formen part del període d'estudi.
+
+```{r validacio}
+
+
+# Dimensions i estructura del dataset
+print(dim(dades_unificades))
+glimpse(dades_unificades)
+
+# Comprovació de la cobertura temporal i territorial
+cobertura <- dades_unificades %>%
+  group_by(Any) %>%
+  summarise(
+    Nombre_Barris = n_distinct(Codi_Barri),
+    Nombre_Registres = n(),
+    .groups = 'drop'
+  )
+
+print(cobertura)
+
+# Comprovació de duplicats
+duplicats <- dades_unificades %>%
+  count(Any, Codi_Barri) %>%
+  filter(n > 1)
+
+print(duplicats)
+
+# Comprovació de valors absents
+resum_absents <- dades_unificades %>%
+  summarise(across(everything(), ~ sum(is.na(.)))) %>%
+  pivot_longer(
+    everything(),
+    names_to = 'Variable',
+    values_to = 'Valors_Absents'
+  ) %>%
+  mutate(
+    Perc_Absents = Valors_Absents / nrow(dades_unificades) * 100
+  )
+
+print(resum_absents)
+
+# Identificació de totes les variables percentuals
+variables_percentuals <- grep(
+  "^Perc_", names(dades_unificades), value = TRUE
+)
+
+# Validació del rang dels percentatges
+percentatges_invalids <- dades_unificades %>%
+  summarise(
+    across(
+      all_of(variables_percentuals),
+      ~ sum(.x < 0 | .x > 100, na.rm = TRUE)
+    )
+  )
+
+print(percentatges_invalids)
+
+# Comprovació dels percentatges de lloc de naixement
+naixement_incoherent <- dades_unificades %>%
+  filter(
+    is.na(Perc_Espanya_UE) |
+    is.na(Perc_Resta_Mon) |
+    abs(Perc_Espanya_UE + Perc_Resta_Mon - 100) > 0.0001
+  )
+
+print(naixement_incoherent)
+
+# Validació final de la granularitat
+stopifnot(
+  nrow(dades_unificades) == 657,
+  n_distinct(dades_unificades$Codi_Barri) == 73,
+  n_distinct(dades_unificades$Any) == 9,
+  nrow(duplicats) == 0,
+  all(cobertura$Nombre_Barris == 73),
+  all(cobertura$Nombre_Registres == 73)
+)
+
+
+
+```
+
+## 5. Exportació
+
+
+Finalment, s'exporta el conjunt de dades unificat en format CSV. Aquest fitxer constitueix el punt de partida de les fases posteriors del treball, començant per l'anàlisi exploratòria del conjunt de dades unificat, desenvolupada en el document `03_EDA_dades_unificades.Rmd`.
+
+```{r exportacio}
+
+readr::write_csv(
+  dades_unificades,
+  "../data/processades/dades_unificades.csv"
+)
+
+
+```
+
+
+
+

@@ -1,0 +1,128 @@
+---
+title: "04. Construcció de l'índex de gentrificació"
+lang: ca
+output:
+  html_document:
+    toc: true
+    toc_float: true
+params:
+  ruta_dades: "../data/processades/dades_unificades.csv"
+  finestra: 3
+  pes_canvi: 0.6666666666666666
+---
+
+# 1. Objectiu i criteris metodològics
+
+Es construeix un índex exploratori de transformació socioeconòmica relativa dels 73 barris de Barcelona. Es combina el nivell dels indicadors amb el canvi temporal. La proposta s'inspira en l'enfocament multidimensional de López-Gay et al. (2021, https://doi.org/10.3989/estgeogr.202195.095), però no reprodueix el seu índex: les variables, la normalització, els pesos i la finestra són decisions metodològiques pròpies que es justifiquen a l'apartat 3.5 de la memòria.
+
+La finestra mòbil, amb una diferència de tres anys entre l'any inicial i l'any final, permet obtenir sis talls temporals (2018–2023). També es calcula una comparació descriptiva del període complet 2015–2023. Els pesos de canvi i nivell són 2/3 i 1/3, respectivament, i cada factor té el mateix pes dins de cada component.
+
+Els quatre factors s'incorporen amb orientació positiva. Tanmateix, el percentatge de població nascuda a Espanya i a la resta de la Unió Europea no és necessàriament un indicador de riquesa. Per aquest motiu, es comprova la sensibilitat de l'índex excloent aquesta variable i invertint-ne l'orientació.
+
+La renda s'expressa en euros nominals i correspon a la mitjana aritmètica dels valors de renda mitjana per persona de les seccions censals, sense ponderar pel nombre d'habitants.
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, fig.width = 9, fig.height = 5)
+```
+
+```{r llibreries}
+library(tidyverse)
+```
+
+# 2. Càrrega i validació
+
+```{r carrega}
+ruta <- params$ruta_dades
+stopifnot(file.exists(ruta))
+dades <- read_csv(ruta, show_col_types = FALSE)
+directori <- dirname(ruta)
+factors <- c("Perc_Edat", "Perc_Estudis_Superiors", "Perc_Espanya_UE", "Renda_Mitjana_Seccions")
+claus <- c("Any", "Codi_Barri")
+stopifnot(all(c(claus, "Nom_Barri", "Nom_Districte", factors) %in% names(dades)),
+          nrow(dades) == 657, !anyDuplicated(dades[claus]),
+          setequal(dades$Any, 2015:2023), setequal(dades$Codi_Barri, 1:73),
+          all(table(dades$Any) == 73),
+          all(vapply(dades[factors], function(x) is.numeric(x) && all(is.finite(x)), logical(1))),
+          all(dades$Renda_Mitjana_Seccions > 0))
+stopifnot(params$finestra %in% 1:8, params$pes_canvi >= 0, params$pes_canvi <= 1)
+```
+
+# 3. Variacions temporals
+
+Les diferències demogràfiques s'expressen en punts percentuals; la renda, en percentatge respecte a l'any inicial. La unió per any explícit evita confondre un retard de files amb un retard d'anys.
+
+```{r variacions}
+calcular_canvis <- function(df, finestra) {
+  anterior <- df %>% select(Any, Codi_Barri, all_of(factors)) %>%
+    mutate(Any = Any + finestra) %>% rename_with(~ paste0(.x, "_Inicial"), all_of(factors))
+  df %>% inner_join(anterior, by = claus, relationship = "one-to-one") %>%
+    mutate(Any_Inicial = Any - finestra, Finestra = finestra,
+           Var_Edat = Perc_Edat - Perc_Edat_Inicial,
+           Var_Estudis = Perc_Estudis_Superiors - Perc_Estudis_Superiors_Inicial,
+           Var_Naixement = Perc_Espanya_UE - Perc_Espanya_UE_Inicial,
+           Var_Renda = 100 * (Renda_Mitjana_Seccions / Renda_Mitjana_Seccions_Inicial - 1))
+}
+variacions <- calcular_canvis(dades, params$finestra)
+canvis <- c("Var_Edat", "Var_Estudis", "Var_Naixement", "Var_Renda")
+stopifnot(nrow(variacions) == 73 * (9 - params$finestra))
+summary(variacions[canvis])
+```
+
+# 4. Normalització i índex
+
+S'utilitzen puntuacions z dins de cada any. Una variable constant rep zero. La normalització anual només utilitza informació disponible en aquell tall temporal. L'estandardització dels quatre factors evita que les diferències en les unitats de mesura condicionin el càlcul de l'índex.
+
+```{r index}
+normalitzar <- function(x) {
+  stopifnot(all(is.finite(x)))
+  s <- sd(x)
+  if (s == 0) return(rep(0, length(x)))
+  (x - mean(x)) / s
+}
+calcular_index <- function(df, pes = params$pes_canvi) {
+  df %>% group_by(Any) %>%
+    mutate(across(all_of(c(factors, canvis)), normalitzar, .names = "Z_{.col}")) %>%
+    ungroup() %>%
+    mutate(Nivell = rowMeans(pick(all_of(paste0("Z_", factors)))),
+           Canvi = rowMeans(pick(all_of(paste0("Z_", canvis)))),
+           Index_Gentrificacio = (1-pes)*Nivell + pes*Canvi,
+           Index_Sense_Naixement = (1-pes)*rowMeans(pick(all_of(paste0("Z_", factors[-3])))) +
+             pes*rowMeans(pick(all_of(paste0("Z_", canvis[-3])))),
+           Index_Naixement_Invertit = Index_Gentrificacio -
+             2*((1-pes)*Z_Perc_Espanya_UE + pes*Z_Var_Naixement)/4) %>%
+    group_by(Any) %>%
+    mutate(Rang_Index = min_rank(desc(Index_Gentrificacio)),
+           Llindar_Alt = quantile(Index_Gentrificacio, .75),
+           Classe_Index = if_else(Index_Gentrificacio >= Llindar_Alt, "Alt", "No alt")) %>%
+    ungroup()
+}
+index <- calcular_index(variacions)
+index_periode <- calcular_index(calcular_canvis(dades, 8))
+index %>% count(Any, Classe_Index)
+```
+
+El quartil superior és una etiqueta relativa operativa, no una classificació observada externament. Els empats poden variar el nombre de barris de la classe alta.
+
+# 5. Resultats i sensibilitat
+
+```{r resultats}
+ultim <- index %>% filter(Any == max(Any)) %>% arrange(Rang_Index)
+ultim %>% select(Nom_Barri, Nom_Districte, Index_Gentrificacio, Rang_Index, Classe_Index) %>% head(15)
+ggplot(head(ultim, 15), aes(reorder(Nom_Barri, Index_Gentrificacio), Index_Gentrificacio)) +
+  geom_col() + coord_flip() + labs(x = NULL, y = "Índex relatiu", title = "15 barris amb puntuació més alta") + theme_minimal()
+```
+
+```{r sensibilitat}
+index %>% group_by(Any) %>% summarise(
+  Cor_Sense_Naixement = cor(Index_Gentrificacio, Index_Sense_Naixement, method = "spearman"),
+  Cor_Invertit = cor(Index_Gentrificacio, Index_Naixement_Invertit, method = "spearman"),
+  .groups = "drop")
+index_periode %>% arrange(Rang_Index) %>% select(Nom_Barri, Any_Inicial, Any, Index_Gentrificacio) %>% head(15)
+```
+
+# 6. Exportació
+
+```{r exportacio}
+write_csv(index, file.path(directori, "index_gentrificacio.csv"))
+write_csv(index_periode, file.path(directori, "index_gentrificacio_2015_2023.csv"))
+```

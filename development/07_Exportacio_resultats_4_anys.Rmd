@@ -1,0 +1,219 @@
+---
+title: "07. Preparació i exportació dels resultats per a Power BI"
+lang: ca
+output:
+  html_document:
+    toc: true
+    toc_float: true
+params:
+  directori_dades: "../data/processades"
+  directori_rf: "../data/processades/rf_4_anys"
+  directori_sortida: "../data/powerbi_4_anys"
+---
+
+# 1. Objectiu
+
+Aquest document integra els resultats obtinguts durant les fases anteriors i prepara les taules que s'utilitzaran en la visualització interactiva. No es tornen a calcular els indicadors, l'índex, els grups ni el model predictiu. Es mantenen separades les diferents granularitats per evitar duplicar registres i barrejar observacions amb prediccions.
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE)
+```
+
+```{r llibreries}
+library(tidyverse)
+```
+
+# 2. Càrrega dels resultats
+
+```{r carrega}
+directori <- params$directori_dades
+sortida <- params$directori_sortida
+
+fitxers <- c(
+  dades = "dades_unificades.csv",
+  index = "index_gentrificacio.csv",
+  index_periode = "index_gentrificacio_2015_2023.csv",
+  clustering = "resultats_clustering.csv",
+  perfils = "perfils_clustering.csv",
+  avaluacio_clustering = "avaluacio_clustering.csv",
+  configuracio_rf = "configuracio_random_forest.csv",
+  particio_rf = "particio_random_forest.csv",
+  matriu_rf = "matriu_confusio_2023.csv",
+  metriques_rf = "metriques_random_forest.csv",
+  prova = "prediccions_prova_2023.csv",
+  projeccio = "prediccions_2027.csv",
+  importancia = "importancia_random_forest.csv"
+)
+
+rutes <- setNames(file.path(directori, unname(fitxers)), names(fitxers))
+fonts_rf <- c("configuracio_rf", "particio_rf", "matriu_rf", "metriques_rf",
+              "prova", "projeccio", "importancia")
+rutes[fonts_rf] <- file.path(params$directori_rf, fitxers[fonts_rf])
+absents <- rutes[!file.exists(rutes)]
+if (length(absents) > 0) {
+  stop("Falten fitxers de les fases anteriors: ", paste(absents, collapse = "; "))
+}
+
+fonts <- map(rutes, function(ruta) {
+  df <- read_csv(ruta, show_col_types = FALSE)
+  if (nrow(problems(df)) > 0) stop("Errors de lectura: ", ruta)
+  df
+})
+
+inventari_fonts <- imap_dfr(fonts, function(df, nom) {
+  tibble(Font = nom, Fitxer = fitxers[[nom]], Ruta = rutes[[nom]], Registres = nrow(df),
+         Columnes = ncol(df), Modificacio = as.character(file.info(rutes[[nom]])$mtime))
+})
+print(inventari_fonts)
+```
+
+# 3. Validació de les claus
+
+```{r claus}
+validar_clau <- function(df, claus, nom) {
+  if (!all(claus %in% names(df))) stop("Falten claus a ", nom)
+  if (anyNA(df[claus])) stop("Claus absents a ", nom)
+  if (anyDuplicated(df[claus]) > 0) stop("Claus duplicades a ", nom)
+  invisible(TRUE)
+}
+
+clau_barris <- c("Any", "Codi_Barri")
+for (nom in c("dades", "index", "index_periode", "clustering")) {
+  validar_clau(fonts[[nom]], clau_barris, nom)
+}
+for (nom in c("prova", "projeccio")) {
+  validar_clau(fonts[[nom]], c("Any_Objectiu", "Codi_Barri"), nom)
+}
+validar_clau(fonts$perfils, "Cluster", "perfils")
+validar_clau(fonts$avaluacio_clustering, "K", "avaluacio_clustering")
+validar_clau(fonts$configuracio_rf, "Horitzo", "configuracio_rf")
+validar_clau(fonts$particio_rf, c("Any_Predictors", "Any_Objectiu", "Conjunt"), "particio_rf")
+validar_clau(fonts$matriu_rf, c("Real", "Predita"), "matriu_rf")
+stopifnot(nrow(fonts$configuracio_rf) == 1,
+          fonts$configuracio_rf$Horitzo == 4,
+          nrow(fonts$prova) == 73, nrow(fonts$projeccio) == 73,
+          all(fonts$prova$Any_Objectiu == 2023),
+          all(fonts$projeccio$Any_Objectiu == 2027),
+          all(fonts$prova$Any_Predictors == 2019),
+          all(fonts$projeccio$Any_Predictors == 2023),
+          setequal(fonts$prova$Codi_Barri, 1:73),
+          setequal(fonts$projeccio$Codi_Barri, 1:73),
+          sum(fonts$matriu_rf$Freq) == 73)
+validar_clau(fonts$metriques_rf, "Model", "metriques_rf")
+validar_clau(fonts$importancia, "Variable", "importancia")
+
+stopifnot(nrow(fonts$dades) == 657,
+          setequal(fonts$dades$Any, 2015:2023),
+          setequal(fonts$dades$Codi_Barri, 1:73),
+          all(table(fonts$dades$Any) == 73))
+
+for (nom in c("index", "index_periode", "clustering")) {
+  if (nrow(anti_join(fonts[[nom]], fonts$dades, by = clau_barris)) > 0) {
+    stop("Claus sense correspondència a ", nom)
+  }
+}
+```
+
+# 4. Dimensions territorials i temporals
+
+El codi de barri és la clau territorial. Es pren el nom del barri i del districte de l'últim any disponible. La dimensió temporal cobreix 2015–2027; els anys 2024–2026 no tenen observacions ni prediccions. El 2027 correspon exclusivament a la projecció del model.
+
+```{r dimensions}
+dim_barris <- fonts$dades %>%
+  filter(Any == max(Any)) %>%
+  select(Codi_Barri, Nom_Barri, Codi_Districte, Nom_Districte) %>%
+  arrange(Codi_Barri)
+validar_clau(dim_barris, "Codi_Barri", "dim_barris")
+stopifnot(nrow(dim_barris) == 73)
+
+dim_anys <- tibble(Any = seq.int(min(fonts$dades$Any), max(fonts$projeccio$Any_Objectiu))) %>%
+  mutate(Periode_Observat = Any %in% fonts$dades$Any)
+```
+
+# 5. Preparació de les taules de fets
+
+Es conserva la taula anual original, inclosos els recomptes absoluts i les variables de control de qualitat. Els percentatges estan expressats en l'escala 0–100. En Power BI no s'han de sumar percentatges entre barris: quan sigui pertinent, cal calcular-los a partir dels recomptes observats agregats.
+
+```{r taules-fets}
+# Evitem repetir els atributs territorials de la dimensió.
+treure_territori <- function(df) {
+  df %>% select(-any_of(c("Nom_Barri", "Codi_Districte", "Nom_Districte")))
+}
+
+fets_indicadors <- fonts$dades %>% treure_territori() %>% arrange(Any, Codi_Barri)
+
+# Índex de finestres mòbils i índex del període complet en taules diferents.
+columnes_index <- c("Any", "Codi_Barri", "Any_Inicial", "Finestra",
+                    "Var_Edat", "Var_Estudis", "Var_Naixement", "Var_Renda",
+                    "Nivell", "Canvi", "Index_Gentrificacio", "Rang_Index",
+                    "Llindar_Alt", "Classe_Index", "Index_Sense_Naixement",
+                    "Index_Naixement_Invertit")
+fets_index <- fonts$index %>% select(all_of(columnes_index))
+fets_index_periode <- fonts$index_periode %>% select(all_of(columnes_index))
+
+fets_clustering <- fonts$clustering %>%
+  select(Any, Codi_Barri, Cluster, Silueta_Individual)
+
+# Any correspon a l'any objectiu, no a l'any dels predictors.
+fets_prediccions <- bind_rows(
+  fonts$prova %>% treure_territori() %>% mutate(Tipus_Resultat = "Prova temporal"),
+  fonts$projeccio %>% treure_territori() %>% mutate(Tipus_Resultat = "Projecció no validada")
+) %>% rename(Any = Any_Objectiu) %>% arrange(Any, Codi_Barri)
+
+validar_clau(fets_prediccions, clau_barris, "fets_prediccions")
+stopifnot(all(fets_prediccions$Any - fets_prediccions$Any_Predictors == 4),
+          all(is.finite(fets_prediccions$Probabilitat_Alta)),
+          all(between(fets_prediccions$Probabilitat_Alta, 0, 1)))
+```
+
+Les columnes de classe real i persistència queden buides a la projecció de 2027 perquè no disposem de resultats observats d'aquest any. No s'han d'imputar ni utilitzar per calcular mètriques. La probabilitat del model es conserva entre 0 i 1. Les columnes Classe_Predita i Classe_Predita_Exploratoria corresponen als llindars fixats de 0,50 i 0,25 respectivament. Les mètriques i la importància corresponen al model de prova, no a una avaluació de la projecció de 2027.
+
+# 6. Validació i exportació
+
+```{r exportacio}
+taules <- list(
+  Dim_Barris = dim_barris,
+  Dim_Anys = dim_anys,
+  Fets_Indicadors = fets_indicadors,
+  Fets_Index = fets_index,
+  Fets_Index_Periode = fets_index_periode,
+  Fets_Clustering = fets_clustering,
+  Fets_Prediccions = fets_prediccions,
+  Perfils_Clustering = fonts$perfils,
+  Avaluacio_Clustering = fonts$avaluacio_clustering,
+  Configuracio_Random_Forest = fonts$configuracio_rf,
+  Particio_Random_Forest = fonts$particio_rf,
+  Matriu_Confusio_2023 = fonts$matriu_rf,
+  Metriques_Random_Forest = fonts$metriques_rf,
+  Importancia_Random_Forest = fonts$importancia
+)
+
+for (nom in names(taules)[startsWith(names(taules), "Fets_")]) {
+  df <- taules[[nom]]
+  validar_clau(df, clau_barris, nom)
+  stopifnot(all(df$Codi_Barri %in% dim_barris$Codi_Barri),
+            all(df$Any %in% dim_anys$Any))
+}
+
+if (!dir.exists(sortida)) dir.create(sortida, recursive = TRUE)
+stopifnot(dir.exists(sortida))
+
+# CSV UTF-8 amb BOM per facilitar la lectura dels accents.
+imap(taules, function(df, nom) {
+  ruta <- file.path(sortida, paste0(nom, ".csv"))
+  write_excel_csv(df, ruta, na = "")
+  invisible(NULL)
+}) %>% invisible()
+
+inventari <- imap_dfr(taules, function(df, nom) {
+  ruta <- file.path(sortida, paste0(nom, ".csv"))
+  stopifnot(file.exists(ruta), file.info(ruta)$size > 0)
+  tibble(Taula = nom, Registres = nrow(df), Columnes = ncol(df),
+         Fitxer = basename(ruta), Bytes = file.info(ruta)$size)
+})
+print(inventari, n = Inf)
+write_excel_csv(inventari, file.path(sortida, "Inventari_exportacio.csv"))
+write_excel_csv(inventari_fonts, file.path(sortida, "Inventari_fonts.csv"))
+print(normalizePath(sortida, mustWork = TRUE))
+```
+

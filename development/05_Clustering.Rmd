@@ -1,0 +1,112 @@
+---
+title: "05. Anàlisi de clustering"
+lang: ca
+output:
+  html_document:
+    toc: true
+    toc_float: true
+params:
+  ruta_index: "../data/processades/index_gentrificacio.csv"
+  any_analisi: 2023
+---
+
+# 1. Objectiu
+
+S'agrupen els barris mitjançant l'algorisme K-means segons els nivells i les variacions dels quatre factors en el darrer tall temporal, corresponent al període 2020–2023. El clustering és descriptiu i no supervisat; no s'utilitza l'índex com a variable d'entrada perquè deriva dels mateixos factors. Tampoc s'utilitzen els identificadors territorials ni els percentatges complementaris. Els grups obtinguts no equivalen necessàriament a diferents nivells de gentrificació.
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, fig.width = 9, fig.height = 5)
+```
+
+```{r llibreries}
+library(tidyverse)
+library(cluster)
+```
+
+# 2. Càrrega i preparació
+
+```{r carrega}
+stopifnot(file.exists(params$ruta_index))
+index <- read_csv(params$ruta_index, show_col_types = FALSE)
+directori <- dirname(params$ruta_index)
+dades <- index %>% filter(Any == params$any_analisi) %>% arrange(Codi_Barri)
+variables <- c("Perc_Edat", "Perc_Estudis_Superiors", "Perc_Espanya_UE", "Renda_Mitjana_Seccions",
+               "Var_Edat", "Var_Estudis", "Var_Naixement", "Var_Renda")
+stopifnot(nrow(dades) == 73, !anyDuplicated(dades$Codi_Barri), all(variables %in% names(dades)))
+x <- as.matrix(dades[variables])
+stopifnot(all(is.finite(x)))
+# Excloure variables constants, si n'hi ha.
+variables_actives <- variables[apply(x, 2, sd) > 0]
+stopifnot(length(variables_actives) >= 2)
+x <- scale(as.matrix(dades[variables_actives]))
+distancies <- dist(x)
+```
+
+# 3. Selecció del nombre de grups
+
+Es compara K-means per k entre 2 i 8, amb 100 inicialitzacions. Es prioritza la silueta mitjana més alta entre solucions sense grups de menys de tres barris; el llindar és una decisió exploratòria. Si cap solució compleix aquest criteri, es mostra un avís i s'utilitza la millor silueta disponible.
+
+```{r seleccio-k}
+set.seed(2026)
+models <- setNames(lapply(2:8, function(k) kmeans(x, centers = k, nstart = 100, iter.max = 100)), 2:8)
+criteris <- imap_dfr(models, function(m, k) {
+  tibble(K = as.integer(k), WSS = m$tot.withinss,
+         Silueta = mean(silhouette(m$cluster, distancies)[, "sil_width"]),
+         Grup_Minim = min(m$size))
+})
+criteris
+admissibles <- criteris %>% filter(Grup_Minim >= 3)
+if (nrow(admissibles) == 0) {
+  warning("Cap solució té un mínim de tres barris per grup.")
+  admissibles <- criteris
+}
+k_opt <- admissibles %>% arrange(desc(Silueta), K) %>% slice_head(n = 1) %>% pull(K)
+k_opt
+```
+
+```{r grafiques-k}
+ggplot(criteris, aes(K, WSS)) + geom_line() + geom_point() + theme_minimal() + labs(title = "Mètode del colze")
+ggplot(criteris, aes(K, Silueta)) + geom_line() + geom_point() + geom_vline(xintercept = k_opt, linetype = 2) + theme_minimal()
+```
+
+# 4. Assignació i caracterització
+
+```{r resultat}
+model <- models[[as.character(k_opt)]]
+resultats <- dades %>% mutate(Cluster = model$cluster,
+                              Silueta_Individual = silhouette(model$cluster, distancies)[, "sil_width"])
+perfils <- resultats %>% group_by(Cluster) %>% summarise(Nombre_Barris = n(),
+  across(all_of(variables), mean), Index_Mitja = mean(Index_Gentrificacio), .groups = "drop")
+perfils
+resultats %>% select(Codi_Barri, Nom_Barri, Nom_Districte, Cluster, Silueta_Individual) %>% arrange(Cluster, Codi_Barri)
+```
+
+```{r visualitzacio}
+pca <- prcomp(x, center = FALSE, scale. = FALSE)
+coords <- as_tibble(pca$x[, 1:2]) %>% mutate(Cluster = factor(resultats$Cluster), Nom_Barri = resultats$Nom_Barri)
+summary(pca)
+ggplot(coords, aes(PC1, PC2, colour = Cluster)) + geom_point(size = 2.5) + theme_minimal() + labs(title = "Projecció dels grups en dues components principals")
+centres <- as_tibble(model$centers) %>% mutate(Cluster = factor(seq_len(k_opt))) %>% pivot_longer(-Cluster, names_to = "Variable", values_to = "Centroid_Z")
+ggplot(centres, aes(Variable, Cluster, fill = Centroid_Z)) + geom_tile() + scale_fill_gradient2() + theme_minimal() + theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+# 5. Contrast amb clustering jeràrquic
+
+```{r jerarquic}
+jerarquic <- hclust(distancies, method = "ward.D2")
+plot(jerarquic, labels = FALSE, main = "Clustering jeràrquic de Ward", xlab = "Barris")
+grups_ward <- cutree(jerarquic, k = k_opt)
+table(Kmeans = model$cluster, Ward = grups_ward)
+mean(silhouette(grups_ward, distancies)[, "sil_width"])
+```
+
+Els identificadors dels clústers són arbitraris. La projecció PCA s'utilitza únicament com a visualització, mentre que el model utilitza totes les variables actives. Els grups obtinguts s'han d'interpretar a partir dels seus perfils demogràfics i socioeconòmics, tenint en compte les limitacions de les variables seleccionades i de l'algorisme aplicat.
+
+
+# 6. Exportació
+
+```{r exportacio}
+write_csv(resultats, file.path(directori, "resultats_clustering.csv"))
+write_csv(perfils, file.path(directori, "perfils_clustering.csv"))
+write_csv(criteris, file.path(directori, "avaluacio_clustering.csv"))
+```

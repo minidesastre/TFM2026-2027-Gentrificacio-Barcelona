@@ -1,0 +1,717 @@
+---
+title: "Anàlisi exploratòria de les dades originals (EDA)"
+subtitle: "Gentrificació als barris de Barcelona (2015–2023)"
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    number_sections: true
+---
+
+# Objectiu
+
+L'objectiu d'aquesta fase és estudiar l'estructura, la qualitat, la cobertura temporal i territorial i la distribució de les dades disponibles abans de dur a terme qualsevol transformació o integració. La unitat territorial d'estudi són els 73 barris de Barcelona, en el període 2015–2023. S'estudien les dades d'edat, nivell educatiu, país de naixement i renda per persona.
+
+# Llibreries
+
+```{r}
+
+library(tidyverse)
+library(data.table)
+library(ggplot2)
+library(dplyr)
+```
+
+# Càrrega inicial dels datasets
+
+```{r}
+
+
+# Passem els arxius .csv a dataframe
+
+## Dataset edat
+arxius_edat <- list.files(
+  path = "\data\\edad",
+  pattern = "\\.csv$",
+  full.names = TRUE
+)
+
+df_edat <- map_df(arxius_edat, read_csv)
+
+head(df_edat)
+
+
+## Dataset nivell educatiu
+arxius_niv_edu <- list.files(
+  path = "data\\nivel_educativo",
+  pattern = "\\.csv$",
+  full.names = TRUE
+)
+
+df_niv_edu <- map_df(arxius_niv_edu, read_csv)
+
+head(df_niv_edu)
+
+
+## Dataset lloc de naixement
+arxius_nac <- list.files(
+  path = "data\\nacionalidad",
+  pattern = "\\.csv$",
+  full.names = TRUE
+)
+
+df_nac <- map_df(arxius_nac, read_csv)
+
+head(df_nac)
+
+
+## Dataset nivell renda
+arxius_renta <- list.files(
+  path = "data\\renta",
+  pattern = "\\.csv$",
+  full.names = TRUE
+)
+
+df_renta <- map_df(arxius_renta, read_csv)
+
+head(df_renta)
+```
+
+# Exploració inicial de les dades
+
+En aquest apartat s'estudien les dimensions, l'estructura i les variables dels quatre conjunts de dades. Es treballa amb còpies per a l'exploració, sense modificar els dataframes originals.
+
+```{r resum-inicial}
+datasets <- list(
+  Edat = df_edat,
+  Nivell_educatiu = df_niv_edu,
+  Pais_naixement = df_nac,
+  Renda = df_renta
+)
+
+resum_general <- imap_dfr(datasets, ~ tibble(
+  Dataset = .y,
+  Registres = nrow(.x),
+  Columnes = ncol(.x),
+  Duplicats_exactes = sum(duplicated(.x)),
+  Cel_les_buides = sum(is.na(.x))
+))
+knitr::kable(resum_general)
+```
+
+```{r estructura}
+# Noms de les variables i tipus de dades
+imap(datasets, ~ {
+  cat("\n\n---", .y, "---\n")
+  print(tibble(Variable = names(.x), Tipus = map_chr(.x, ~ class(.x)[1])))
+  cat("\nPrimeres files:\n")
+  print(head(.x, 5))
+  cat("\nResum estadístic:\n")
+  print(summary(.x))
+})
+```
+
+# Qualitat de les dades
+
+## Valors absents i codis especials
+
+Es quantifiquen els valors `NA`, les cadenes buides i els possibles codis de dada no disponible (`..`, `nd`, `n/d`). **No es reemplaça automàticament cap valor**: abans cal verificar-ne el significat a la documentació de la font.
+
+```{r valors-absents}
+resum_absents <- imap_dfr(datasets, function(df, nom) {
+  imap_dfr(df, function(x, variable) {
+    x_text <- trimws(as.character(x))
+    tibble(
+      Dataset = nom,
+      Variable = variable,
+      Tipus = class(x)[1],
+      Valors_NA = sum(is.na(x)),
+      Buits = sum(!is.na(x) & x_text == ""),
+      Codis_especials = sum(!is.na(x) & tolower(x_text) %in% c("..", "nd", "n/d")),
+      Percentatge_NA = round(100 * mean(is.na(x)), 2)
+    )
+  })
+})
+
+knitr::kable(resum_absents)
+```
+
+```{r grafic-absents, fig.width=10, fig.height=5}
+# Filtrar variables amb valors absents o especials
+resum_absents_grafic <- resum_absents %>%
+  filter(Valors_NA + Buits + Codis_especials > 0)
+
+# Generar el gràfic només si hi ha valors absents
+if (nrow(resum_absents_grafic) > 0) {
+
+  resum_absents_grafic %>%
+    mutate(
+      Variable = forcats::fct_reorder(
+        Variable,
+        Valors_NA + Buits + Codis_especials
+      )
+    ) %>%
+    ggplot(aes(
+      Variable,
+      Valors_NA + Buits + Codis_especials
+    )) +
+    geom_col(fill = "steelblue") +
+    coord_flip() +
+    facet_wrap(~ Dataset, scales = "free_y") +
+    labs(
+      title = "Valors absents o especials per variable",
+      x = NULL,
+      y = "Nombre de registres"
+    ) +
+    theme_minimal()
+
+} else {
+
+  cat("No s'han detectat valors absents ni codis especials en els datasets.")
+
+}
+```
+
+## Registres duplicats
+
+```{r duplicats}
+resum_duplicats <- imap_dfr(datasets, ~ tibble(
+  Dataset = .y,
+  Registres = nrow(.x),
+  Duplicats_exactes = sum(duplicated(.x)),
+  Percentatge_duplicats = round(100 * mean(duplicated(.x)), 2)
+))
+knitr::kable(resum_duplicats)
+```
+
+Els duplicats exactes no equivalen necessàriament a duplicats de la clau de negoci. Aquesta última s'haurà de comprovar segons l'any, el barri, el sexe i la categoria de cadascuna de les fonts.
+
+# Cobertura temporal i territorial
+
+Les comprovacions següents intenten identificar automàticament els camps habituals dels fitxers municipals. Si alguna font utilitza altres noms, cal ajustar **només** les correspondències definides a continuació, sense alterar la càrrega inicial.
+
+```{r configuracio}
+# Candidats de noms de columna. S'escull el primer nom existent.
+columnes <- list(
+  any = c("Data_Referencia", "Any", "any", "ANY", "Anio", "anio", "Anyo", "anyo", "Año", "año", "ANUALITAT"),
+  barri = c("Codi_Barri", "codi_barri", "CODI_BARRI", "Barri_Codi", "barri_codi", "Codi barri"),
+  districte = c("Codi_Districte", "codi_districte", "CODI_DISTRICTE"),
+  edat = c("EDAT_1", "Edat", "EDAT", "edat", "EDAT_5", "Grup_Edat", "Grup_edat"),
+  sexe = c("Sexe", "SEXE", "sexe"),
+  educacio = c("NIV_EDUCA_esta", "NIV_EDUCA", "Nivell_Educatiu", "nivell_educatiu", "Nivell_estudis"),
+  naixement = c("LLOC_NAIX_PAIS", "Pais_Naixement", "Pais_naixement", "PAIS_NAIXEMENT", "Lloc_Naixement", "Lloc_naixement"),
+  valor = c("Valor", "VALOR", "valor", "Poblacio", "Població", "poblacio"),
+  renda = c("Import_Renda_Bruta_€", "Renda_per_persona", "Renda", "renda", "Import", "Valor", "valor")
+)
+
+cerca_columna <- function(df, candidats) {
+  trobat <- intersect(candidats, names(df))
+  if (length(trobat) == 0) return(NA_character_)
+  trobat[1]
+}
+
+# Convertim dates o anys sense tocar les dades originals.
+obtenir_any <- function(x) {
+  if (inherits(x, "Date") || inherits(x, "POSIXt")) return(as.integer(format(x, "%Y")))
+  s <- trimws(as.character(x))
+  # Admet "2015", "2015-01-01", "01/01/2015", etc.
+  inici <- stringr::str_extract(s, "^(19|20)[0-9]{2}")
+  final <- stringr::str_extract(s, "(19|20)[0-9]{2}$")
+  as.integer(dplyr::coalesce(inici, final))
+}
+
+obtenir_numeric <- function(x) {
+  if (is.numeric(x)) return(as.numeric(x))
+  s <- trimws(as.character(x))
+  s[s %in% c("", "..", "nd", "n/d")] <- NA_character_
+  # Interpretació conservadora: decimal amb coma o punt.
+  s <- ifelse(grepl(",", s) & !grepl("\\.", s), sub(",", ".", s, fixed = TRUE), s)
+  suppressWarnings(as.numeric(s))
+}
+
+# Aquesta còpia incorpora només claus auxiliars per a l'EDA.
+preparar_eda <- function(df) {
+  any_col <- cerca_columna(df, columnes$any)
+  barri_col <- cerca_columna(df, columnes$barri)
+  df$.any_eda <- if (!is.na(any_col)) obtenir_any(df[[any_col]]) else rep(NA_integer_, nrow(df))
+  df$.barri_eda <- if (!is.na(barri_col)) stringr::str_pad(trimws(as.character(df[[barri_col]])), 2, pad = "0") else rep(NA_character_, nrow(df))
+  df
+}
+
+datasets_eda <- map(datasets, preparar_eda)
+
+correspondencies <- imap_dfr(datasets, function(df, nom) {
+  tibble(Dataset = nom,
+         Columna_any = cerca_columna(df, columnes$any),
+         Columna_barri = cerca_columna(df, columnes$barri),
+         Columna_valor = cerca_columna(df, columnes$valor))
+})
+knitr::kable(correspondencies)
+```
+
+## Anys disponibles
+
+```{r cobertura-anys}
+cobertura_anys <- imap_dfr(datasets_eda, ~ .x %>%
+  filter(!is.na(.any_eda)) %>%
+  count(.any_eda, name = "Registres") %>%
+  transmute(Dataset = .y, Any = .any_eda, Registres))
+knitr::kable(cobertura_anys)
+```
+
+```{r heatmap-anys, fig.width=9, fig.height=3.5}
+anys_esperats <- 2015:2023
+presencia_anys <- tidyr::expand_grid(Dataset = names(datasets), Any = anys_esperats) %>%
+  left_join(cobertura_anys, by = c("Dataset", "Any")) %>%
+  mutate(Registres = replace_na(Registres, 0L), Disponible = Registres > 0)
+
+ggplot(presencia_anys, aes(factor(Any), Dataset, fill = Disponible)) +
+  geom_tile(color = "white") +
+  scale_fill_manual(values = c("TRUE" = "steelblue", "FALSE" = "grey85")) +
+  labs(title = "Disponibilitat dels anys 2015–2023", x = "Any", y = NULL, fill = "Hi ha dades") +
+  theme_minimal()
+```
+
+## Barris disponibles
+
+```{r cobertura-barris}
+resum_barris <- imap_dfr(datasets_eda, function(df, nom) {
+  barris <- df$.barri_eda[!is.na(df$.barri_eda) & df$.barri_eda != ""]
+  tibble(Dataset = nom,
+         Barris_diferents = n_distinct(barris),
+         Registres_sense_barri = sum(is.na(df$.barri_eda) | df$.barri_eda == ""),
+         Diferencia_respecte_73 = 73 - n_distinct(barris))
+})
+knitr::kable(resum_barris)
+```
+
+La diferència respecte de 73 és un indicador preliminar: per verificar quins barris falten realment cal contrastar els codis amb un catàleg oficial de barris, perquè un nombre de codis diferents igual a 73 no garanteix que tots siguin correctes.
+
+## Combinacions barri-any
+
+```{r barri-any}
+combinacions_barri_any <- imap_dfr(datasets_eda, function(df, nom) {
+  df %>%
+    filter(.any_eda %in% 2015:2023, !is.na(.barri_eda), .barri_eda != "") %>%
+    distinct(.any_eda, .barri_eda) %>%
+    count(.any_eda, name = "Barris") %>%
+    transmute(Dataset = nom, Any = .any_eda, Barris)
+})
+
+resum_barri_any <- expand_grid(Dataset = names(datasets), Any = 2015:2023) %>%
+  left_join(combinacions_barri_any, by = c("Dataset", "Any")) %>%
+  mutate(Barris = replace_na(Barris, 0L),
+         Diferencia_respecte_73 = 73 - Barris)
+knitr::kable(resum_barri_any)
+```
+
+```{r grafic-barris-any, fig.width=10, fig.height=5}
+ggplot(resum_barri_any, aes(Any, Barris, color = Dataset)) +
+  geom_line(linewidth = 0.8) + geom_point() +
+  geom_hline(yintercept = 73, linetype = "dashed", color = "grey40") +
+  scale_x_continuous(breaks = 2015:2023) +
+  labs(title = "Cobertura territorial anual", subtitle = "Línia discontínua: 73 barris", y = "Nombre de barris") +
+  theme_minimal()
+```
+
+# Anàlisi individual dels factors
+
+Els gràfics següents són descriptius i es generen amb els camps identificats. Si les variables de cada arxiu tenen noms diferents, cal actualitzar `columnes` a l'apartat de configuració. No s'apliquen categories de forma automàtica sense comprovar el diccionari de dades municipal.
+
+## Dataset d'edat
+
+```{r edat-exploracio}
+cat("Variables del dataset d'edat:\n")
+print(names(df_edat))
+cat("Columna d'edat detectada:", cerca_columna(df_edat, columnes$edat), "\n")
+cat("Columna de població detectada:", cerca_columna(df_edat, columnes$valor), "\n")
+
+col_edat <- cerca_columna(df_edat, columnes$edat)
+col_pobl_edat <- cerca_columna(df_edat, columnes$valor)
+if (!is.na(col_edat)) print(df_edat %>% count(.data[[col_edat]], sort = TRUE))
+```
+
+```{r edat-grafic, fig.width=10, fig.height=5}
+
+# Preparem les dades per a l'anàlisi exploratòria
+df_grafic_edat <- df_edat %>%
+  mutate(
+    Any = as.integer(format(Data_Referencia, "%Y")),
+    Edat_EDA = obtenir_numeric(EDAT_Q),
+    Poblacio_EDA = obtenir_numeric(Valor)
+  ) %>%
+  filter(
+    Any %in% 2015:2023,
+    !is.na(Edat_EDA),
+    !is.na(Poblacio_EDA)
+  ) %>%
+  group_by(Any, Edat_EDA) %>%
+  summarise(
+    Poblacio = sum(Poblacio_EDA),
+    .groups = "drop"
+  )
+
+# Distribució de la població segons les categories d'edat
+ggplot(
+  df_grafic_edat,
+  aes(
+    x = Edat_EDA,
+    y = Poblacio,
+    color = factor(Any),
+    group = factor(Any)
+  )
+) +
+  geom_line() +
+  geom_point(size = 1) +
+  labs(
+    title = "Distribució de la població per categories d'edat",
+    x = "Categoria d'edat (EDAT_Q)",
+    y = "Població",
+    color = "Any"
+  ) +
+  theme_minimal()
+```
+A partir de l'exploració de les categories d'edat, s'ha seleccionat el grup de població comprès entre els 25 i els 39 anys. En la fase posterior de tractament de les dades es calcularà el percentatge que representa aquest grup respecte a la població total de cada barri.
+
+## Dataset de nivell educatiu
+
+```{r educacio-exploracio}
+col_edu <- cerca_columna(df_niv_edu, columnes$educacio)
+col_pobl_edu <- cerca_columna(df_niv_edu, columnes$valor)
+cat("Variables del dataset de nivell educatiu:\n")
+print(names(df_niv_edu))
+cat("Columna d'estudis detectada:", col_edu, "\n")
+if (!is.na(col_edu)) print(df_niv_edu %>% count(.data[[col_edu]], sort = TRUE))
+```
+
+```{r educacio-grafic, fig.width=10, fig.height=5}
+
+# Preparem les dades per a l'anàlisi exploratòria
+df_edu_grafic <- df_niv_edu %>%
+  mutate(
+    Any = as.integer(format(Data_Referencia, "%Y")),
+    Categoria = as.character(NIV_EDUCA_esta),
+    Poblacio_EDA = obtenir_numeric(Valor)
+  ) %>%
+  filter(
+    Any %in% 2015:2023,
+    !is.na(Categoria),
+    !is.na(Poblacio_EDA)
+  ) %>%
+  group_by(Any, Categoria) %>%
+  summarise(
+    Poblacio = sum(Poblacio_EDA),
+    .groups = "drop"
+  )
+
+# Distribució relativa dels nivells educatius
+ggplot(
+  df_edu_grafic,
+  aes(
+    x = factor(Any),
+    y = Poblacio,
+    fill = Categoria
+  )
+) +
+  geom_col(position = "fill") +
+  scale_y_continuous(labels = scales::percent) +
+  labs(
+    title = "Distribució relativa dels nivells educatius",
+    x = "Any",
+    y = "Percentatge",
+    fill = "Categoria original"
+  ) +
+  theme_minimal()
+
+df_edu_grafic %>%
+  group_by(Any) %>%
+  summarise(
+    Categories_educatives = n_distinct(Categoria),
+    Poblacio_total = sum(Poblacio),
+    .groups = "drop"
+  ) %>%
+  knitr::kable()
+
+```
+
+A partir de les categories disponibles en el conjunt de dades i del diccionari de dades municipal, s'ha seleccionat la categoria corresponent als estudis superiors, que inclou tant els estudis universitaris com els cicles formatius de grau superior. En la fase posterior es calcularà el percentatge de població que pertany a aquesta categoria respecte a la població de referència del conjunt de dades.
+
+## Dataset de país de naixement
+
+```{r naixement-exploracio}
+
+
+# Identifiquem les variables del dataset
+col_naixement <- "LLOC_NAIX"
+col_pobl_nac <- "Valor"
+
+# Mostrem les columnes disponibles
+cat("Variables del dataset de naixement:\n")
+print(names(df_nac))
+
+# Explorem les categories de lloc de naixement
+cat("\nCategories de lloc de naixement:\n")
+
+df_nac %>%
+  count(LLOC_NAIX, sort = TRUE) %>%
+  knitr::kable()
+
+# Comprovem les categories disponibles per any
+df_nac %>%
+  mutate(
+    Any = as.integer(format(Data_Referencia, "%Y"))
+  ) %>%
+  group_by(Any) %>%
+  summarise(
+    Categories_naixement = n_distinct(LLOC_NAIX, na.rm = TRUE),
+    Registres = n(),
+    .groups = "drop") %>%
+  knitr::kable()
+
+```
+
+
+```{r naixement-grafic, fig.width=10, fig.height=6}
+
+# Preparem les dades per a l'anàlisi exploratòria
+df_nac_grafic <- df_nac %>%
+  mutate(
+    Any = as.integer(format(Data_Referencia, "%Y")),
+    Pais = as.character(LLOC_NAIX),
+    Poblacio_EDA = obtenir_numeric(Valor)
+  ) %>%
+  filter(
+    Any %in% 2015:2023,
+    !is.na(Pais),
+    !is.na(Poblacio_EDA)
+  ) %>%
+  group_by(Pais) %>%
+  summarise(
+    Poblacio = sum(Poblacio_EDA),
+    .groups = "drop"
+  ) %>%
+  slice_max(
+    Poblacio,
+    n = 6,
+    with_ties = FALSE
+  )
+
+# Representem les 15 categories amb més població acumulada
+ggplot(
+  df_nac_grafic,
+  aes(
+    x = reorder(Pais, Poblacio),
+    y = Poblacio
+  )
+) +
+  geom_col(fill = "steelblue") +
+  coord_flip() +
+  labs(
+    title = "Sis categories de naixement amb més població acumulada",
+    x = "Categoria original",
+    y = "Persones (suma 2015–2023)"
+  ) +
+  theme_minimal()
+
+```
+
+Un cop revisades les categories disponibles i el diccionari de dades municipal, s'ha confirmat que la variable fa referència al lloc de naixement de la població i no a la seva nacionalitat. Per a la fase posterior de tractament de les dades, s'ha optat per agrupar la població en dues categories: població nascuda a Espanya i a la resta de països de la Unió Europea, i població nascuda a la resta del món. Els registres en què no consta el lloc de naixement es mantindran de forma separada.
+
+## Dataset de renda per persona
+
+```{r renda-exploracio}
+
+
+
+# Mostrem les variables disponibles
+cat("Variables del dataset de renda:\n")
+print(names(df_renta))
+
+# Resum estadístic de la renda
+summary(df_renta$Import_Euros)
+
+# Comprovem les dades disponibles per any
+df_renta %>%
+  group_by(Any) %>%
+  summarise(
+    Registres = n(),
+    Barris = n_distinct(Codi_Barri),
+    .groups = "drop"
+  ) %>%
+  knitr::kable()
+
+```
+
+```{r renda-distribucio, fig.width=10, fig.height=5}
+
+# Preparem les dades per a l'anàlisi exploratòria
+df_renda_grafic <- df_renta %>%
+  mutate(
+    Renda_EDA = obtenir_numeric(Import_Euros)
+  ) %>%
+  filter(
+    Any %in% 2015:2023,
+    is.finite(Renda_EDA)
+  )
+
+# Histograma de la distribució de la renda per any
+ggplot(
+  df_renda_grafic,
+  aes(x = Renda_EDA)
+) +
+  geom_histogram(
+    bins = 35,
+    fill = "steelblue",
+    color = "white"
+  ) +
+  facet_wrap(~ Any, scales = "free_y") +
+  labs(
+    title = "Distribució de la renda per any",
+    x = "Renda per persona (€)",
+    y = "Nombre de registres"
+  ) +
+  theme_minimal()
+
+# Diagrama de caixa de la renda per any
+ggplot(
+  df_renda_grafic,
+  aes(
+    x = factor(Any),
+    y = Renda_EDA
+  )
+) +
+  geom_boxplot(fill = "lightblue") +
+  labs(
+    title = "Dispersió anual de la renda",
+    x = "Any",
+    y = "Renda per persona (€)"
+  ) +
+  theme_minimal()
+
+```
+
+
+Les dades de renda corresponen a la renda mitjana per persona, expressada en euros i desagregada a escala de secció censal. Per aquest motiu, durant la fase posterior de tractament de les dades es calcularà la mitjana aritmètica dels valors de les seccions censals que formen part de cada barri. Cal tenir en compte que aquest indicador no representa una mitjana ponderada pel nombre d'habitants.
+# Comprovacions complementàries per a la futura integració
+
+## Granularitat i claus
+
+Es comprova si existeixen diverses files per combinació d'any i barri. Aquest resultat és normal quan també hi ha sexe, edat, nivell d'estudis o país, i no s'ha de tractar directament com un error.
+
+
+```{r granularitat}
+
+# Creem una llista amb els quatre datasets originals
+datasets_granularitat <- list(
+  Edat = df_edat,
+  Nivell_educatiu = df_niv_edu,
+  Pais_naixement = df_nac,
+  Renda = df_renta
+)
+
+# Analitzem la granularitat dels datasets
+resum_granularitat <- purrr::imap_dfr(
+  datasets_granularitat,
+  function(df, nom) {
+
+    # Identifiquem l'any segons el dataset
+    if (nom == "Renda") {
+      anys <- as.integer(df$Any)
+    } else {
+      anys <- as.integer(format(df$Data_Referencia, "%Y"))
+    }
+
+    # Creem una taula auxiliar amb any i barri
+    claus <- tibble(
+      Any = anys,
+      Barri = as.character(df$Codi_Barri)
+    )
+
+    # Seleccionem les combinacions vàlides
+    valids <- claus %>%
+      filter(
+        Any %in% 2015:2023,
+        !is.na(Barri),
+        Barri != ""
+      )
+
+    # Comptem els registres per any i barri
+    per_clau <- valids %>%
+      count(Any, Barri, name = "Files")
+
+    # Resum de la granularitat
+    tibble(
+      Dataset = nom,
+      Combinacions_any_barri = nrow(per_clau),
+      Combinacions_amb_mes_d_una_fila = sum(per_clau$Files > 1),
+      Maxim_files_per_combinacio = if (nrow(per_clau) > 0) {
+        max(per_clau$Files)
+      } else {
+        NA_integer_
+      }
+    )
+  }
+)
+
+knitr::kable(resum_granularitat)
+```
+
+
+
+## Valors no numèrics en camps quantitatius
+
+```{r valors-invalids}
+
+# Definim les variables quantitatives de cada dataset
+quantitatius <- list(
+  Edat = "Valor",
+  Nivell_educatiu = "Valor",
+  Pais_naixement = "Valor",
+  Renda = "Import_Euros"
+)
+
+# Comprovem els valors no convertibles i negatius
+resum_quantitatius <- purrr::imap_dfr(
+  datasets_granularitat,
+  function(df, nom) {
+
+    # Seleccionem la variable quantitativa
+    camp <- quantitatius[[nom]]
+
+    # Obtenim els valors originals i els convertim a numèrics
+    text_original <- trimws(as.character(df[[camp]]))
+    numeric_eda <- obtenir_numeric(df[[camp]])
+
+    # Identifiquem els valors no convertibles
+    no_convertibles <- !is.na(text_original) &
+      !(tolower(text_original) %in% c("", "..", "nd", "n/d")) &
+      is.na(numeric_eda)
+
+    # Resum dels valors
+    tibble(
+      Dataset = nom,
+      Variable = camp,
+      Valors_no_convertibles = sum(no_convertibles),
+      Valors_negatius = sum(numeric_eda < 0, na.rm = TRUE)
+    )
+  }
+)
+
+knitr::kable(resum_quantitatius)
+
+```
+
+# Síntesi i decisions per a la preparació de les dades
+
+A partir de l'anàlisi exploratòria dels quatre conjunts de dades, s'han establert les decisions metodològiques següents per a la fase de preprocessament i integració:
+
+1. **Estructura:** homogeneïtzar els noms i els tipus de les variables comunes dels diferents conjunts de dades.
+2. **Qualitat:** identificar i tractar els valors absents, els codis especials i les possibles inconsistències.
+3. **Cobertura:** limitar l'anàlisi als 73 barris de Barcelona durant el període 2015–2023.
+4. **Edat:** calcular el percentatge de població compresa entre els 25 i els 39 anys.
+5. **Nivell educatiu:** calcular el percentatge de població amb estudis superiors, conservant també la resta de categories educatives.
+6. **Lloc de naixement:** agrupar la població segons si ha nascut a Espanya i a la resta de la Unió Europea o a la resta del món.
+7. **Renda:** agregar les dades de les seccions censals a escala de barri mitjançant la mitjana aritmètica.
+8. **Integració:** obtenir un conjunt de dades unificat amb una única observació per barri i any.
+
+Aquestes decisions constitueixen el punt de partida de la fase següent, desenvolupada en el document `02_Unificacio_dades.Rmd`, en què es realitza el tractament, la transformació i la integració dels diferents conjunts de dades.

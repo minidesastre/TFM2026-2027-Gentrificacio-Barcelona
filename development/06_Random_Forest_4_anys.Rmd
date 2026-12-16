@@ -1,0 +1,217 @@
+---
+title: "06. Model predictiu amb Random Forest a quatre anys"
+lang: ca
+output:
+  html_document:
+    toc: true
+    toc_float: true
+params:
+  ruta_dades: "../data/processades/dades_unificades.csv"
+  ruta_index: "../data/processades/index_gentrificacio.csv"
+---
+
+# 1. Objectiu i disseny temporal
+
+L'objectiu és estimar si un barri pertanyerà al quartil superior de l'índex de gentrificació quatre anys després de l'any de referència. Es manté l'índex del fitxer 04, amb una finestra de tres anys de diferència i pesos de nivell i canvi d'1/3 i 2/3. L'horitzó predictiu de quatre anys no modifica la finestra de càlcul de l'índex. Per exemple, la projecció des de 2023 té com a objectiu la classe de l'índex de 2027, que correspondria a la finestra 2024–2027.
+
+Per aprofitar les dades disponibles des de 2015, s'utilitzen els quatre indicadors anuals de nivell com a predictors. No s'incorporen les variacions de tres anys com a predictors, perquè no es poden calcular per als primers anys de referència. L'etiqueta futura es recupera de l'índex ja calculat, sense modificar-lo.
+
+La prova retrospectiva reprodueix una predicció feta a finals de 2019 per a 2023: només es pot entrenar amb etiquetes disponibles fins a 2019 (73 observacions, predictors de 2015). Les etiquetes de 2020–2022 no es poden utilitzar en aquesta prova, tot i ser anteriors a 2023. No hi ha prou talls temporals per separar un conjunt d'ajust independent; els hiperparàmetres i el llindar principal es fixen abans de la prova. Es pressuposa la disponibilitat de les dades de l'any de referència; els retards de publicació poden limitar aquesta simulació.
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, fig.width = 9, fig.height = 5)
+```
+
+```{r llibreries}
+library(tidyverse)
+library(ranger)
+```
+
+# 2. Càrrega i validació de les dades
+
+```{r carrega}
+stopifnot(file.exists(params$ruta_dades), file.exists(params$ruta_index))
+dades <- read_csv(params$ruta_dades, show_col_types = FALSE)
+index <- read_csv(params$ruta_index, show_col_types = FALSE)
+directori <- file.path(dirname(params$ruta_index), "rf_4_anys")
+horitzo <- 4L
+predictors <- c("Perc_Edat", "Perc_Estudis_Superiors", "Perc_Espanya_UE",
+                "Renda_Mitjana_Seccions")
+claus <- c("Any", "Codi_Barri")
+stopifnot(all(c(claus, "Nom_Barri", "Nom_Districte", predictors) %in% names(dades)),
+          all(c(claus, "Finestra", "Classe_Index") %in% names(index)),
+          nrow(dades) == 657, nrow(index) == 438,
+          !anyDuplicated(dades[claus]), !anyDuplicated(index[claus]),
+          setequal(dades$Any, 2015:2023), setequal(index$Any, 2018:2023),
+          setequal(dades$Codi_Barri, 1:73), setequal(index$Codi_Barri, 1:73),
+          all(table(dades$Any) == 73), all(table(index$Any) == 73),
+          all(index$Finestra == 3), all(index$Classe_Index %in% c("Alt", "No alt")),
+          all(vapply(dades[predictors], function(x) is.numeric(x) && all(is.finite(x)), logical(1))))
+```
+
+# 3. Construcció de la base predictiva
+
+```{r base-predictiva}
+objectius <- index %>%
+  transmute(Codi_Barri, Any_Objectiu = Any, Classe = Classe_Index)
+classes_actuals <- index %>%
+  transmute(Codi_Barri, Any_Predictors = Any, Classe_Anterior = Classe_Index)
+base_predictors <- dades %>%
+  transmute(Codi_Barri, Nom_Barri, Nom_Districte, Any_Predictors = Any,
+            Any_Objectiu = Any + horitzo, across(all_of(predictors)))
+base <- base_predictors %>%
+  inner_join(objectius, by = c("Codi_Barri", "Any_Objectiu"), relationship = "one-to-one") %>%
+  left_join(classes_actuals, by = c("Codi_Barri", "Any_Predictors"), relationship = "one-to-one") %>%
+  mutate(Classe = factor(Classe, levels = c("No alt", "Alt")))
+stopifnot(nrow(base) == 365, !anyNA(base$Classe))
+base %>% count(Any_Predictors, Any_Objectiu, Classe)
+```
+
+```{r particio}
+any_origen_prova <- 2019L
+train <- base %>% filter(Any_Objectiu <= any_origen_prova)
+test <- base %>% filter(Any_Predictors == any_origen_prova, Any_Objectiu == 2023)
+stopifnot(nrow(train) == 73, nrow(test) == 73,
+          max(train$Any_Objectiu) <= min(test$Any_Predictors),
+          length(unique(train$Classe)) == 2, !anyNA(test$Classe_Anterior))
+particio <- bind_rows(
+  train %>% count(Any_Predictors, Any_Objectiu) %>% mutate(Conjunt = "Entrenament prova"),
+  test %>% count(Any_Predictors, Any_Objectiu) %>% mutate(Conjunt = "Prova"),
+  base %>% count(Any_Predictors, Any_Objectiu) %>% mutate(Conjunt = "Entrenament projeccio")
+)
+particio
+```
+
+# 4. Entrenament
+
+Es fixa una configuració senzilla: 500 arbres, mtry de 2 i mida mínima del node de 5. El llindar principal és 0,5. També es mostra un escenari exploratori amb llindar 0,25, fixat prèviament per valorar el compromís entre sensibilitat i falsos positius. No es selecciona el llindar a partir de la prova. No es fa una cerca d'hiperparàmetres ni una validació aleatòria que substitueixi la validació temporal.
+
+```{r funcions}
+configuracio <- tibble(Mtry = 2L, Min_Node = 5L, Num_Trees = 500L,
+                      Llindar = 0.5, Llindar_Exploratori = 0.25, Horitzo = horitzo,
+                      Criteri = "Configuracio fixa sense ajust temporal independent")
+form <- reformulate(predictors, response = "Classe")
+entrenar <- function(df) {
+  ranger(form, data = as.data.frame(df[c("Classe", predictors)]),
+         probability = TRUE, num.trees = configuracio$Num_Trees,
+         mtry = configuracio$Mtry, min.node.size = configuracio$Min_Node,
+         importance = "permutation", seed = 2026, num.threads = 1)
+}
+probabilitat <- function(model, df) {
+  p <- predict(model, data = as.data.frame(df[predictors]))$predictions[, "Alt"]
+  stopifnot(all(is.finite(p)), all(p >= 0 & p <= 1))
+  p
+}
+classificar <- function(p, llindar = configuracio$Llindar) ifelse(p >= llindar, "Alt", "No alt")
+divisio <- function(a, b) if (b == 0) NA_real_ else a/b
+metriques <- function(real, pred, prob = NULL) {
+  real <- as.character(real); pred <- as.character(pred)
+  vp <- sum(real == "Alt" & pred == "Alt")
+  vn <- sum(real == "No alt" & pred == "No alt")
+  fp <- sum(real == "No alt" & pred == "Alt")
+  fn <- sum(real == "Alt" & pred == "No alt")
+  sens <- divisio(vp, vp + fn); esp <- divisio(vn, vn + fp)
+  tibble(Exactitud = mean(real == pred), Sensibilitat = sens, Especificitat = esp,
+         Exactitud_Equilibrada = (sens + esp)/2, Precisio = divisio(vp, vp + fp),
+         F1 = divisio(2*vp, 2*vp+fp+fn),
+         Brier = if (is.null(prob)) NA_real_ else mean((prob - (real == "Alt"))^2),
+         VP = vp, VN = vn, FP = fp, FN = fn)
+}
+configuracio
+model_final <- entrenar(train)
+```
+
+# 5. Prova retrospectiva: 2019–2023
+
+Es compara el Random Forest amb la persistència de la classe coneguda el 2019 i amb la classe majoritària de l'entrenament. Els dos llindars del Random Forest comparteixen les mateixes probabilitats i, per tant, el mateix Brier score. La prova no intervé en l'entrenament.
+
+```{r prova}
+p <- probabilitat(model_final, test)
+prediccions <- test %>% transmute(Codi_Barri, Nom_Barri, Nom_Districte, Any_Predictors, Any_Objectiu,
+  Classe_Real = as.character(Classe), Probabilitat_Alta = p,
+  Classe_Predita = classificar(p), Classe_Persistencia = Classe_Anterior,
+  Classe_Predita_Exploratoria = classificar(p, configuracio$Llindar_Exploratori))
+majoritaria <- names(which.max(table(train$Classe)))
+comparacio <- bind_rows(
+  Random_Forest = metriques(test$Classe, classificar(p), p),
+  Random_Forest_Exploratori = metriques(test$Classe, classificar(p, configuracio$Llindar_Exploratori), p),
+  Persistencia = metriques(test$Classe, test$Classe_Anterior, as.numeric(test$Classe_Anterior == "Alt")),
+  Majoritaria = metriques(test$Classe, rep(majoritaria, nrow(test)), rep(as.numeric(majoritaria == "Alt"), nrow(test))),
+  .id = "Model")
+comparacio
+```
+
+```{r matriu}
+matriu <- table(Real = factor(prediccions$Classe_Real, levels = c("No alt", "Alt")),
+                Predita = factor(prediccions$Classe_Predita, levels = c("No alt", "Alt")))
+matriu
+matriu_df <- as.data.frame(matriu)
+ggplot(matriu_df, aes(Predita, Real, fill = Freq)) + geom_tile() +
+  geom_text(aes(label = Freq)) + theme_minimal() + labs(title = "Matriu de confusió: prova 2023")
+```
+
+```{r grafiques-metriques}
+comparacio %>% select(Model, Exactitud, Sensibilitat, Exactitud_Equilibrada, F1) %>%
+  pivot_longer(-Model, names_to = "Metrica", values_to = "Valor") %>%
+  ggplot(aes(Metrica, Valor, fill = Model)) + geom_col(position = "dodge") +
+  coord_cartesian(ylim = c(0, 1)) + theme_minimal() +
+  labs(title = "Comparació de models en la prova de 2023", x = NULL, y = NULL)
+```
+
+```{r importancia}
+importancia <- enframe(model_final$variable.importance, name = "Variable", value = "Importancia") %>% arrange(desc(Importancia))
+importancia
+ggplot(importancia, aes(reorder(Variable, Importancia), Importancia)) + geom_col() + coord_flip() +
+  theme_minimal() + labs(x = NULL, title = "Importància per permutació del model de prova")
+```
+
+La prova només inclou 73 barris i un únic origen temporal. La importància per permutació és una mesura interna del model, no una evidència causal. No es pot garantir la generalització temporal ni geogràfica.
+
+# 6. Projecció exploratòria per a 2027
+
+Per a la projecció es reajusta el Random Forest amb totes les parelles històriques observades (2015–2019 com a referència i 2019–2023 com a objectiu). Les 365 files corresponen a 73 barris repetits en cinc talls, no a 365 observacions independents. S'aplica la mateixa configuració fixa i el mateix llindar principal. Les dades de 2027 no estan disponibles en el període d'estudi; la projecció no està validada. Les probabilitats no s'han calibrat i fan referència a una classe relativa de l'índex, no a una probabilitat confirmada de gentrificació real.
+
+```{r projeccio}
+model_projeccio <- entrenar(base)
+dades_2023 <- base_predictors %>% filter(Any_Predictors == 2023)
+stopifnot(nrow(dades_2023) == 73, all(dades_2023$Any_Objectiu == 2027))
+p2027 <- probabilitat(model_projeccio, dades_2023)
+projeccio <- dades_2023 %>% transmute(Codi_Barri, Nom_Barri, Nom_Districte,
+  Any_Predictors, Any_Objectiu, Probabilitat_Alta = p2027,
+  Classe_Predita = classificar(p2027),
+  Classe_Predita_Exploratoria = classificar(p2027, configuracio$Llindar_Exploratori)) %>%
+  arrange(desc(Probabilitat_Alta))
+projeccio %>% count(Classe_Predita)
+head(projeccio, 15)
+```
+
+```{r grafica-projeccio}
+projeccio %>% slice_head(n = 15) %>%
+  ggplot(aes(reorder(Nom_Barri, Probabilitat_Alta), Probabilitat_Alta)) +
+  geom_col() + coord_flip() + theme_minimal() +
+  scale_y_continuous(labels = scales::label_percent(), limits = c(0, 1)) +
+  labs(title = "Projecció exploratòria 2027", x = NULL, y = "Probabilitat estimada de classe alta")
+```
+
+# 7. Exportació
+
+Els resultats del model predictiu es desen a la subcarpeta `rf_4_anys`. S'exporten els fitxers CSV amb la configuració, les mètriques d'avaluació i les prediccions, així com els models entrenats en format RDS. Aquests resultats s'utilitzen posteriorment en el document `07_Exportacio_resultats_4_anys.Rmd` per preparar les dades destinades a Power BI.
+
+```{r exportacio}
+dir.create(directori, recursive = TRUE, showWarnings = FALSE)
+stopifnot(dir.exists(directori))
+fitxers <- list(configuracio_random_forest = configuracio,
+                particio_random_forest = particio,
+                metriques_random_forest = comparacio,
+                prediccions_prova_2023 = prediccions,
+                prediccions_2027 = projeccio,
+                importancia_random_forest = importancia,
+                matriu_confusio_2023 = matriu_df)
+iwalk(fitxers, ~ write_csv(.x, file.path(directori, paste0(.y, ".csv"))))
+saveRDS(model_final, file.path(directori, "random_forest_prova.rds"))
+saveRDS(model_projeccio, file.path(directori, "random_forest_projeccio.rds"))
+rutes <- file.path(directori, c(paste0(names(fitxers), ".csv"),
+                              "random_forest_prova.rds", "random_forest_projeccio.rds"))
+stopifnot(all(file.exists(rutes)), all(file.info(rutes)$size > 0))
+tibble(Fitxer = basename(rutes), Ruta = normalizePath(rutes), Bytes = file.info(rutes)$size)
+```

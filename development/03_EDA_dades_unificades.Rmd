@@ -1,0 +1,334 @@
+---
+title: "Anàlisi exploratòria de les dades unificades"
+lang: ca
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    number_sections: true
+    df_print: paged
+params:
+  ruta_dades: "../data/processades/dades_unificades.csv"
+---
+
+Aquest document analitza conjuntament els indicadors demogràfics i socioeconòmics dels 73 barris de Barcelona entre 2015 i 2023. A diferència de l'EDA inicial, la unitat d'anàlisi és la combinació de barri i any. L'objectiu és estudiar la distribució, l'evolució temporal i les relacions entre els indicadors abans de construir l'índex de gentrificació.
+
+## Preparació de l'entorn i càrrega
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, fig.width = 10, fig.height = 6)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(readr)
+library(purrr)
+theme_set(theme_minimal(base_size = 12))
+```
+
+```{r carrega}
+periode_estudi <- 2015:2023
+barris_estudi <- 1:73
+ruta <- params$ruta_dades
+if (!file.exists(ruta_dades: "../data/processades/dades_unificades.csv")) {
+  stop("No es troba el CSV. Directori actual: ", getwd(),
+       ". Reviseu params$ruta_dades o indiqueu una ruta absoluta.")
+}
+dades <- read_csv(ruta, show_col_types = FALSE,
+                  col_types = cols(Any = col_integer(), Codi_Barri = col_integer()))
+print(problems(dades))
+glimpse(dades)
+dim(dades)
+```
+
+## Identificació dels indicadors
+
+Es mantenen els noms de les variables de la fase d'unificació. Pel que fa al lloc de naixement, es diferencia entre la població nascuda a Espanya i a la resta de la Unió Europea i la població nascuda a la resta del món. La renda es calcula com la mitjana aritmètica dels valors de renda mitjana per persona de les seccions censals de cada barri.
+
+```{r variables}
+vars_base <- c("Any", "Codi_Barri", "Nom_Barri", "Nom_Districte",
+               "Perc_Edat", "Perc_Estudis_Superiors", "Renda_Mitjana_Seccions")
+falten <- setdiff(vars_base, names(dades))
+if (length(falten)) stop("Falten columnes: ", paste(falten, collapse = ", "))
+
+if (all(c("Perc_Espanya_UE", "Perc_Resta_Mon") %in% names(dades))) {
+  var_naixement <- "Perc_Espanya_UE"
+  var_complement <- "Perc_Resta_Mon"
+  etiqueta_naixement <- "Espanya i UE (%)"
+  etiqueta_complement <- "Resta del món (%)"
+} else if (all(c("Perc_Europa", "Perc_No_Europa") %in% names(dades))) {
+  var_naixement <- "Perc_Europa"
+  var_complement <- "Perc_No_Europa"
+  etiqueta_naixement <- "Europa (%) - codificació pendent de verificar"
+  etiqueta_complement <- "No Europa (%) - codificació pendent de verificar"
+  warning("Verifiqueu que els codis de naixement corresponen realment a Europa/No Europa.")
+} else {
+  stop("No es reconeixen les columnes de lloc de naixement.")
+}
+
+variables_factors <- c("Perc_Edat", "Perc_Estudis_Superiors",
+                       var_naixement, "Renda_Mitjana_Seccions")
+variables_educacio <- c("Perc_Sense_Estudis", "Perc_Estudis_Primaris",
+  "Perc_Secundaris_Obligatoris", "Perc_Secundaris_Postobligatoris",
+  "Perc_Estudis_Superiors", "Perc_Educacio_No_Consta")
+variables_educacio_disponibles <- intersect(variables_educacio, names(dades))
+variables_percentuals <- grep("^Perc_", names(dades), value = TRUE)
+variables_analisi <- unique(c(variables_factors, variables_percentuals))
+etiquetes <- c(Perc_Edat = "Població de 25 a 39 anys (%)",
+  Perc_Sense_Estudis = "Sense estudis (%)",
+  Perc_Estudis_Primaris = "Estudis primaris (%)",
+  Perc_Secundaris_Obligatoris = "Secundaris obligatoris (%)",
+  Perc_Secundaris_Postobligatoris = "Secundaris postobligatoris (%)",
+  Perc_Estudis_Superiors = "Estudis superiors (%)",
+  Perc_Educacio_No_Consta = "Educació: no consta (%)",
+  Renda_Mitjana_Seccions = "Renda mitjana de seccions (€)")
+etiquetes[var_naixement] <- etiqueta_naixement
+etiquetes[var_complement] <- etiqueta_complement
+etiqueta <- function(x) {
+  resultat <- unname(etiquetes[x])
+  resultat[is.na(resultat)] <- x[is.na(resultat)]
+  resultat
+}
+stopifnot(all(vapply(dades[variables_analisi], is.numeric, logical(1))))
+```
+
+## Qualitat i cobertura de les dades
+
+
+
+```{r cobertura}
+claus <- c("Any", "Codi_Barri")
+referencia <- expand_grid(Any = periode_estudi, Codi_Barri = barris_estudi)
+duplicats <- dades %>% count(Any, Codi_Barri) %>% filter(n > 1)
+absents <- anti_join(referencia, dades, by = claus)
+fora_ambit <- anti_join(dades, referencia, by = claus)
+print(duplicats)
+print(absents)
+print(fora_ambit)
+dades %>% group_by(Any) %>% summarise(Barris = n_distinct(Codi_Barri),
+                                      Registres = n(), .groups = "drop")
+if (nrow(duplicats) || nrow(fora_ambit)) stop("Reviseu les claus abans de continuar.")
+if (nrow(absents)) warning("Hi ha combinacions barri-any absents.")
+```
+
+```{r qualitat}
+qualitat <- map_dfr(names(dades), function(v) {
+  x <- dades[[v]]
+  tibble(Variable = v, Absents = sum(is.na(x)),
+         Perc_Absents = 100 * mean(is.na(x)),
+         No_Finits = if (is.numeric(x)) sum(is.infinite(x)) else NA_integer_)
+})
+qualitat
+invalids <- dades %>% select(Any, Codi_Barri, all_of(variables_percentuals)) %>%
+  pivot_longer(all_of(variables_percentuals), names_to = "Variable", values_to = "Valor") %>%
+  filter(!is.na(Valor) & (!is.finite(Valor) | Valor < 0 | Valor > 100))
+invalids
+
+# Comprovació de les categories complementàries de naixement
+ incoherencies_naixement <- dades %>%
+  filter(is.na(.data[[var_naixement]]) | is.na(.data[[var_complement]]) |
+         abs(.data[[var_naixement]] + .data[[var_complement]] - 100) > 0.0001)
+incoherencies_naixement %>% select(all_of(claus), all_of(c(var_naixement, var_complement)))
+
+if (all(variables_educacio %in% names(dades))) {
+  suma_educacio <- rowSums(dades[variables_educacio])
+  print(dades[is.na(suma_educacio) | abs(suma_educacio - 100) > 0.0001, claus])
+} else {
+  message("No es disposa dels sis nivells educatius al CSV.")
+}
+```
+
+No s'imputen valors absents ni es modifiquen les dades originals. Els percentatges fora de rang i els valors infinits s'exclouen de les representacions i els resums, i es mantenen identificats en les comprovacions anteriors.
+
+```{r format-llarg}
+dades_llarg <- dades %>%
+  select(Any, Codi_Barri, Nom_Barri, Nom_Districte, all_of(variables_analisi)) %>%
+  pivot_longer(all_of(variables_analisi), names_to = "Variable", values_to = "Valor") %>%
+  mutate(Valor = if_else(!is.finite(Valor) |
+    (Variable %in% variables_percentuals & (Valor < 0 | Valor > 100)), NA_real_, Valor),
+    Indicador = etiqueta(Variable))
+factors_llarg <- dades_llarg %>% filter(Variable %in% variables_factors)
+mitjana <- function(x) if (any(is.finite(x))) mean(x[is.finite(x)]) else NA_real_
+quantil <- function(x, p) if (any(is.finite(x))) unname(quantile(x[is.finite(x)], p)) else NA_real_
+```
+
+## Anàlisi descriptiva dels indicadors
+
+```{r descriptius}
+resum <- dades_llarg %>% group_by(Variable, Indicador) %>%
+  summarise(N = sum(!is.na(Valor)), Absents = sum(is.na(Valor)),
+            Min = quantil(Valor, 0), Q1 = quantil(Valor, .25),
+            Mitjana = mitjana(Valor), Mediana = quantil(Valor, .5),
+            Q3 = quantil(Valor, .75), Max = quantil(Valor, 1),
+            Desv_Tipica = sd(Valor, na.rm = TRUE), .groups = "drop")
+resum
+```
+
+### Distribucions per indicador
+
+```{r histogrames}
+ggplot(factors_llarg, aes(Valor)) +
+  geom_histogram(bins = 30, fill = "#457B9D", colour = "white", na.rm = TRUE) +
+  facet_wrap(~Indicador, scales = "free") +
+  labs(x = "Valor de l'indicador", y = "Freqüència de barris-any", title = "Distribució dels factors")
+```
+
+```{r boxplots-any, fig.height=8}
+ggplot(factors_llarg, aes(factor(Any), Valor)) +
+  geom_boxplot(fill = "#A8DADC", na.rm = TRUE) +
+  facet_wrap(~Indicador, scales = "free_y") +
+  labs(x = "Any", y = "Valor", title = "Distribució entre barris per any")
+```
+
+### Detecció exploratòria de valors atípics
+
+S'utilitza el criteri d'1,5 vegades el rang interquartílic per indicador i any. Un valor atípic no implica necessàriament un error i no s'elimina automàticament.
+
+```{r atipics}
+atipics <- factors_llarg %>% group_by(Any, Indicador) %>%
+  mutate(Q1 = quantil(Valor, .25), Q3 = quantil(Valor, .75), RIQ = Q3 - Q1) %>%
+  ungroup() %>% filter(Valor < Q1 - 1.5 * RIQ | Valor > Q3 + 1.5 * RIQ)
+atipics %>% select(Any, Nom_Barri, Indicador, Valor) %>% arrange(Indicador, Any, Valor)
+```
+
+## Evolució temporal
+
+### Evolució dels quatre factors
+
+La línia representa la mitjana no ponderada dels barris disponibles; la banda representa els quartils 25 i 75. No equival al percentatge global de la població de Barcelona.
+
+```{r evolucio, fig.height=8}
+evolucio <- factors_llarg %>% group_by(Any, Indicador) %>%
+  summarise(Mitjana = mitjana(Valor), Q1 = quantil(Valor, .25),
+            Q3 = quantil(Valor, .75), N = sum(!is.na(Valor)), .groups = "drop")
+ggplot(evolucio, aes(Any, Mitjana)) +
+  geom_ribbon(aes(ymin = Q1, ymax = Q3), fill = "#A8DADC", alpha = .5) +
+  geom_line(colour = "#1D3557", linewidth = .9) + geom_point(colour = "#1D3557") +
+  facet_wrap(~Indicador, scales = "free_y") + scale_x_continuous(breaks = periode_estudi) +
+  labs(x = "Any", y = "Mitjana dels barris", title = "Evolució temporal dels indicadors")
+evolucio
+```
+
+
+
+### Evolució de tots els nivells educatius
+
+Es calculen els percentatges agregats de la ciutat a partir dels recomptes absoluts i de la població de referència educativa, només quan es disposa de totes les dades dels 73 barris. La categoria No consta es manté al denominador.
+
+```{r educacio-evolucio}
+comptatges_edu <- sub("^Perc_", "Poblacio_", variables_educacio)
+if (all(c(comptatges_edu, "Poblacio_Ref_Educacio") %in% names(dades))) {
+  edu_ciutat <- dades %>% group_by(Any) %>%
+    filter(n_distinct(Codi_Barri) == 73,
+           all(if_all(all_of(c(comptatges_edu, "Poblacio_Ref_Educacio")), ~ is.finite(.x)))) %>%
+    summarise(across(all_of(c(comptatges_edu, "Poblacio_Ref_Educacio")), sum), .groups = "drop") %>%
+    pivot_longer(all_of(comptatges_edu), names_to = "Nivell", values_to = "Poblacio") %>%
+    mutate(Percentatge = if_else(Poblacio_Ref_Educacio > 0, 100 * Poblacio / Poblacio_Ref_Educacio, NA_real_),
+           Nivell = etiqueta(sub("^Poblacio_", "Perc_", Nivell)))
+  print(ggplot(edu_ciutat, aes(factor(Any), Percentatge, fill = Nivell)) +
+    geom_col() + labs(x = "Any", y = "Percentatge (%)", fill = "Nivell educatiu",
+                      title = "Composició educativa de Barcelona") + theme(legend.position = "bottom"))
+  print(edu_ciutat)
+} else {
+  message("Cal exportar tots els recomptes educatius per construir aquest gràfic ponderat.")
+}
+```
+
+## Anàlisi territorial
+
+### Comparació entre districtes (2023)
+
+Les mitjanes de districte donen el mateix pes a cada barri. No són mitjanes ponderades per població.
+
+```{r districtes, fig.height=9}
+districtes <- factors_llarg %>% filter(Any == 2023, !is.na(Nom_Districte)) %>%
+  group_by(Nom_Districte, Indicador) %>%
+  summarise(Mitjana = mitjana(Valor), N = sum(!is.na(Valor)), .groups = "drop")
+ggplot(districtes, aes(Mitjana, Nom_Districte)) + geom_col(fill = "#457B9D", na.rm = TRUE) +
+  facet_wrap(~Indicador, scales = "free_x") +
+  labs(x = "Mitjana dels barris del districte", y = NULL, title = "Comparació territorial, 2023")
+```
+
+### Barris amb els valors més elevats i més baixos (2023)
+
+```{r barris-extrems}
+instantania <- factors_llarg %>% filter(Any == 2023, !is.na(Valor))
+print(instantania %>% group_by(Indicador) %>% slice_max(Valor, n = 5, with_ties = FALSE) %>%
+        select(Indicador, Nom_Barri, Valor) %>% ungroup(), n = Inf)
+print(instantania %>% group_by(Indicador) %>% slice_min(Valor, n = 5, with_ties = FALSE) %>%
+        select(Indicador, Nom_Barri, Valor) %>% ungroup(), n = Inf)
+```
+
+## Relacions entre els indicadors
+
+Es calcula la correlació de Pearson i Spearman per a 2023, evitant barrejar observacions repetides dels mateixos barris en una única matriu. No s'inclou el complement del lloc de naixement ni la resta de categories educatives en aquesta matriu, per evitar redundàncies. La correlació no implica causalitat.
+
+```{r correlacions}
+dades_corr <- instantania %>% select(Codi_Barri, Variable, Valor) %>%
+  pivot_wider(names_from = Variable, values_from = Valor)
+# Garantir totes les columnes, fins i tot si un indicador no té dades vàlides
+for (v in setdiff(variables_factors, names(dades_corr))) dades_corr[[v]] <- rep(NA_real_, nrow(dades_corr))
+x <- as.matrix(dades_corr[variables_factors])
+if (nrow(x) >= 2) {
+  pearson <- cor(x, use = "pairwise.complete.obs", method = "pearson")
+  spearman <- cor(x, use = "pairwise.complete.obs", method = "spearman")
+  print(round(pearson, 3))
+  print(round(spearman, 3))
+  print(crossprod(!is.na(x)))
+  matriu <- as.data.frame(as.table(spearman))
+  names(matriu) <- c("Variable1", "Variable2", "Correlacio")
+  print(ggplot(matriu, aes(etiqueta(as.character(Variable1)), etiqueta(as.character(Variable2)), fill = Correlacio)) +
+    geom_tile(colour = "white") + geom_text(aes(label = round(Correlacio, 2)), na.rm = TRUE) +
+    scale_fill_gradient2(low = "#B2182B", mid = "white", high = "#2166AC", limits = c(-1, 1), na.value = "grey85") +
+    labs(x = NULL, y = NULL, title = "Correlació de Spearman, 2023") +
+    theme(axis.text.x = element_text(angle = 35, hjust = 1)))
+} else message("Dades insuficients per calcular correlacions.")
+```
+
+```{r dispersio, fig.height=5}
+dispersio <- instantania %>% select(Codi_Barri, Variable, Valor) %>%
+  pivot_wider(names_from = Variable, values_from = Valor)
+if (all(variables_factors %in% names(dispersio))) {
+  dispersio <- dispersio %>% pivot_longer(all_of(setdiff(variables_factors, "Renda_Mitjana_Seccions")),
+                                         names_to = "Variable", values_to = "Percentatge")
+  print(ggplot(dispersio, aes(Renda_Mitjana_Seccions, Percentatge)) +
+    geom_point(alpha = .65, colour = "#457B9D", na.rm = TRUE) +
+    facet_wrap(~Variable, labeller = as_labeller(etiquetes), scales = "free_y") +
+    labs(x = "Renda mitjana de seccions (€)", y = "Percentatge (%)", title = "Relació entre renda i factors demogràfics, 2023"))
+}
+```
+
+## Comparació exploratòria entre 2015 i 2023
+
+Aquest apartat descriu el canvi entre els extrems del període, sense construir encara l'índex de gentrificació. Per als percentatges es calcula la diferència en punts percentuals; per a la renda, la variació relativa en percentatge nominal (sense ajustar per inflació).
+
+```{r canvi-periode}
+canvis <- factors_llarg %>% filter(Any %in% c(2015, 2023)) %>%
+  select(Codi_Barri, Any, Variable, Valor) %>%
+  complete(Codi_Barri = barris_estudi, Variable = variables_factors, Any = c(2015, 2023)) %>%
+  pivot_wider(names_from = Any, values_from = Valor, names_prefix = "Any_") %>%
+  mutate(Canvi = if_else(Variable == "Renda_Mitjana_Seccions",
+    if_else(Any_2015 > 0, 100 * (Any_2023 - Any_2015) / Any_2015, NA_real_), Any_2023 - Any_2015),
+    Indicador = etiqueta(Variable), Unitat = if_else(Variable == "Renda_Mitjana_Seccions", "%", "p.p.")) %>%
+  left_join(dades %>% filter(Any == 2023) %>% select(Codi_Barri, Nom_Barri), by = "Codi_Barri")
+canvis %>% group_by(Indicador, Unitat) %>%
+  summarise(N = sum(is.finite(Canvi)), Mitjana = mitjana(Canvi),
+            Mediana = quantil(Canvi, .5), Min = quantil(Canvi, 0), Max = quantil(Canvi, 1), .groups = "drop")
+```
+
+```{r grafic-canvis, fig.height=9}
+canvis_extrems <- canvis %>% filter(is.finite(Canvi)) %>% group_by(Indicador) %>%
+  arrange(Canvi, Codi_Barri, .by_group = TRUE) %>%
+  filter(row_number() <= 5 | row_number() > n() - 5) %>% ungroup() %>%
+  mutate(Panell = paste0(Indicador, " | canvi en ", Unitat),
+         Barri = paste0(Codi_Barri, " - ", coalesce(Nom_Barri, "Sense nom")))
+ggplot(canvis_extrems, aes(Canvi, reorder(Barri, Canvi), fill = Canvi >= 0)) +
+  geom_col() + facet_wrap(~Panell, scales = "free") +
+  scale_fill_manual(values = c("TRUE" = "#457B9D", "FALSE" = "#E76F51"), guide = "none") +
+  labs(x = "Canvi 2015–2023", y = NULL, title = "Barris amb els canvis més extrems")
+```
+
+## Síntesi i consideracions per a les fases posteriors
+
+A partir dels resultats obtinguts, s'analitza la dispersió i l'evolució dels quatre factors, la presència de valors atípics, les diferències territorials i les possibles redundàncies. Els gràfics descriuen les transformacions dels barris, però no permeten identificar per si sols els barris gentrificats.
+
+Els resultats d'aquesta anàlisi constitueixen el punt de partida per a la construcció de l'índex de gentrificació. En aquesta fase no es realitza imputació, normalització, clustering ni modelització.
