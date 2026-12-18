@@ -1,0 +1,15 @@
+﻿"Taula","Registres","Columnes","Fitxer","Bytes"
+"Dim_Barris",73,4,"Dim_Barris.csv",2972
+"Dim_Anys",13,2,"Dim_Anys.csv",162
+"Fets_Indicadors",657,32,"Fets_Indicadors.csv",196094
+"Fets_Index",438,16,"Fets_Index.csv",96787
+"Fets_Index_Periode",73,16,"Fets_Index_Periode.csv",16088
+"Fets_Clustering",73,4,"Fets_Clustering.csv",2187
+"Fets_Prediccions",146,9,"Fets_Prediccions.csv",11105
+"Perfils_Clustering",3,11,"Perfils_Clustering.csv",697
+"Avaluacio_Clustering",7,4,"Avaluacio_Clustering.csv",333
+"Configuracio_Random_Forest",1,7,"Configuracio_Random_Forest.csv",157
+"Particio_Random_Forest",7,4,"Particio_Random_Forest.csv",288
+"Matriu_Confusio_2023",4,3,"Matriu_Confusio_2023.csv",98
+"Metriques_Random_Forest",4,12,"Metriques_Random_Forest.csv",669
+"Importancia_Random_Forest",4,2,"Importancia_Random_Forest.csv",188

@@ -1,0 +1,74 @@
+Codi_Barri,Nom_Barri,Nom_Districte,Any_Predictors,Any_Objectiu,Probabilitat_Alta,Classe_Predita
+22,"Vallvidrera, el Tibidabo i les Planes",Sarrià-Sant Gervasi,2023,2024,0.8091515873015875,Alt
+19,les Corts,Les Corts,2023,2024,0.7834873015873017,Alt
+30,la Salut,Gràcia,2023,2024,0.7573658730158727,Alt
+26,Sant Gervasi - Galvany,Sarrià-Sant Gervasi,2023,2024,0.7296912698412701,Alt
+9,la Nova Esquerra de l'Eixample,Eixample,2023,2024,0.7287293650793651,Alt
+12,la Marina del Prat Vermell,Sants-Montjuïc,2023,2024,0.725189682539683,Alt
+67,la Vila Olímpica del Poblenou,Sant Martí,2023,2024,0.7227920634920637,Alt
+27,el Putxet i el Farró,Sarrià-Sant Gervasi,2023,2024,0.720138095238095,Alt
+7,la Dreta de l'Eixample,Eixample,2023,2024,0.7123785714285715,Alt
+25,Sant Gervasi - la Bonanova,Sarrià-Sant Gervasi,2023,2024,0.7058388888888891,Alt
+10,Sant Antoni,Eixample,2023,2024,0.7055777777777775,Alt
+23,Sarrià,Sarrià-Sant Gervasi,2023,2024,0.7035134920634925,Alt
+24,les Tres Torres,Sarrià-Sant Gervasi,2023,2024,0.6956000000000001,Alt
+8,l'Antiga Esquerra de l'Eixample,Eixample,2023,2024,0.6760015873015873,Alt
+4,"Sant Pere, Santa Caterina i la Ribera",Ciutat Vella,2023,2024,0.6368301587301588,Alt
+6,la Sagrada Família,Eixample,2023,2024,0.6089531746031746,Alt
+21,Pedralbes,Les Corts,2023,2024,0.5916087301587303,Alt
+16,la Bordeta,Sants-Montjuïc,2023,2024,0.5913198412698414,Alt
+65,el Clot,Sant Martí,2023,2024,0.5860150793650795,Alt
+66,el Parc i la Llacuna del Poblenou,Sant Martí,2023,2024,0.5213341269841266,Alt
+40,Montbau,Horta-Guinardó,2023,2024,0.5146825396825395,Alt
+32,el Camp d'en Grassot i Gràcia Nova,Gràcia,2023,2024,0.5107206349206351,Alt
+3,la Barceloneta,Ciutat Vella,2023,2024,0.50089126984127,Alt
+36,la Font d'en Fargues,Horta-Guinardó,2023,2024,0.49119761904761894,No alt
+68,el Poblenou,Sant Martí,2023,2024,0.4789841269841272,No alt
+28,Vallcarca i els Penitents,Gràcia,2023,2024,0.4507896825396825,No alt
+31,la Vila de Gràcia,Gràcia,2023,2024,0.44598174603174606,No alt
+5,el Fort Pienc,Eixample,2023,2024,0.4193285714285716,No alt
+42,la Clota,Horta-Guinardó,2023,2024,0.3583650793650794,No alt
+61,la Sagrera,Sant Andreu,2023,2024,0.34039841269841264,No alt
+62,el Congrés i els Indians,Sant Andreu,2023,2024,0.3345976190476189,No alt
+71,Provençals del Poblenou,Sant Martí,2023,2024,0.3105888888888888,No alt
+2,el Barri Gòtic,Ciutat Vella,2023,2024,0.2852849206349206,No alt
+20,la Maternitat i Sant Ramon,Les Corts,2023,2024,0.2786134920634922,No alt
+41,la Vall d'Hebron,Horta-Guinardó,2023,2024,0.27425873015873015,No alt
+63,Navas,Sant Andreu,2023,2024,0.25002222222222226,No alt
+69,Diagonal Mar i el Front Marítim del Poblenou,Sant Martí,2023,2024,0.22766825396825402,No alt
+33,el Baix Guinardó,Horta-Guinardó,2023,2024,0.2177674603174603,No alt
+64,el Camp de l'Arpa del Clot,Sant Martí,2023,2024,0.20367063492063492,No alt
+34,Can Baró,Horta-Guinardó,2023,2024,0.18856428571428574,No alt
+14,la Font de la Guatlla,Sants-Montjuïc,2023,2024,0.18113968253968252,No alt
+60,Sant Andreu,Sant Andreu,2023,2024,0.16698492063492062,No alt
+17,Sants - Badal,Sants-Montjuïc,2023,2024,0.16645317460317463,No alt
+29,el Coll,Gràcia,2023,2024,0.1558793650793651,No alt
+11,el Poble-sec,Sants-Montjuïc,2023,2024,0.14246904761904763,No alt
+35,el Guinardó,Horta-Guinardó,2023,2024,0.13968095238095238,No alt
+18,Sants,Sants-Montjuïc,2023,2024,0.13829682539682542,No alt
+38,la Teixonera,Horta-Guinardó,2023,2024,0.12545714285714285,No alt
+1,el Raval,Ciutat Vella,2023,2024,0.11605317460317464,No alt
+15,Hostafrancs,Sants-Montjuïc,2023,2024,0.10876349206349209,No alt
+46,el Turó de la Peira,Nou Barris,2023,2024,0.08894603174603176,No alt
+39,Sant Genís dels Agudells,Horta-Guinardó,2023,2024,0.08115158730158731,No alt
+43,Horta,Horta-Guinardó,2023,2024,0.07883174603174603,No alt
+70,el Besòs i el Maresme,Sant Martí,2023,2024,0.06705,No alt
+58,Baró de Viver,Sant Andreu,2023,2024,0.06453968253968254,No alt
+72,Sant Martí de Provençals,Sant Martí,2023,2024,0.0639595238095238,No alt
+44,Vilapicina i la Torre Llobeta,Nou Barris,2023,2024,0.05901825396825396,No alt
+73,la Verneda i la Pau,Sant Martí,2023,2024,0.04955396825396825,No alt
+47,Can Peguera,Nou Barris,2023,2024,0.04823809523809525,No alt
+49,Canyelles,Nou Barris,2023,2024,0.04718492063492063,No alt
+48,la Guineueta,Nou Barris,2023,2024,0.04670158730158729,No alt
+45,Porta,Nou Barris,2023,2024,0.04525714285714285,No alt
+56,Vallbona,Nou Barris,2023,2024,0.044253968253968254,No alt
+57,la Trinitat Vella,Sant Andreu,2023,2024,0.04372380952380952,No alt
+13,la Marina de Port,Sants-Montjuïc,2023,2024,0.042590476190476186,No alt
+37,el Carmel,Horta-Guinardó,2023,2024,0.04165714285714286,No alt
+53,la Trinitat Nova,Nou Barris,2023,2024,0.040523809523809524,No alt
+59,el Bon Pastor,Sant Andreu,2023,2024,0.040095238095238094,No alt
+50,les Roquetes,Nou Barris,2023,2024,0.03985714285714286,No alt
+55,Ciutat Meridiana,Nou Barris,2023,2024,0.03972380952380952,No alt
+51,Verdun,Nou Barris,2023,2024,0.039523809523809524,No alt
+52,la Prosperitat,Nou Barris,2023,2024,0.039523809523809524,No alt
+54,Torre Baró,Nou Barris,2023,2024,0.039523809523809524,No alt

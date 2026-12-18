@@ -1,0 +1,74 @@
+Codi_Barri,Nom_Barri,Nom_Districte,Any_Predictors,Any_Objectiu,Classe_Real,Probabilitat_Alta,Classe_Predita,Classe_Persistencia,Classe_Predita_Exploratoria
+1,el Raval,Ciutat Vella,2019,2023,No alt,0.4925666666666666,No alt,No alt,Alt
+2,el Barri Gòtic,Ciutat Vella,2019,2023,No alt,0.45346666666666663,No alt,No alt,Alt
+3,la Barceloneta,Ciutat Vella,2019,2023,Alt,0.6960666666666668,Alt,Alt,Alt
+4,"Sant Pere, Santa Caterina i la Ribera",Ciutat Vella,2019,2023,Alt,0.5859333333333336,Alt,Alt,Alt
+5,el Fort Pienc,Eixample,2019,2023,No alt,0.6899,Alt,No alt,Alt
+6,la Sagrada Família,Eixample,2019,2023,No alt,0.7328333333333336,Alt,No alt,Alt
+7,la Dreta de l'Eixample,Eixample,2019,2023,Alt,0.4840333333333333,No alt,No alt,Alt
+8,l'Antiga Esquerra de l'Eixample,Eixample,2019,2023,Alt,0.6142000000000002,Alt,Alt,Alt
+9,la Nova Esquerra de l'Eixample,Eixample,2019,2023,Alt,0.769066666666667,Alt,Alt,Alt
+10,Sant Antoni,Eixample,2019,2023,Alt,0.5332666666666667,Alt,Alt,Alt
+11,el Poble-sec,Sants-Montjuïc,2019,2023,No alt,0.5056333333333336,Alt,Alt,Alt
+12,la Marina del Prat Vermell,Sants-Montjuïc,2019,2023,Alt,0.023366666666666668,No alt,No alt,No alt
+13,la Marina de Port,Sants-Montjuïc,2019,2023,No alt,0.06436666666666667,No alt,No alt,No alt
+14,la Font de la Guatlla,Sants-Montjuïc,2019,2023,No alt,0.35070000000000007,No alt,No alt,Alt
+15,Hostafrancs,Sants-Montjuïc,2019,2023,No alt,0.6060333333333335,Alt,Alt,Alt
+16,la Bordeta,Sants-Montjuïc,2019,2023,No alt,0.06363333333333333,No alt,Alt,No alt
+17,Sants - Badal,Sants-Montjuïc,2019,2023,No alt,0.32349999999999995,No alt,No alt,Alt
+18,Sants,Sants-Montjuïc,2019,2023,No alt,0.4140333333333332,No alt,No alt,Alt
+19,les Corts,Les Corts,2019,2023,No alt,0.8047666666666665,Alt,Alt,Alt
+20,la Maternitat i Sant Ramon,Les Corts,2019,2023,No alt,0.7475666666666665,Alt,No alt,Alt
+21,Pedralbes,Les Corts,2019,2023,Alt,0.5957,Alt,Alt,Alt
+22,"Vallvidrera, el Tibidabo i les Planes",Sarrià-Sant Gervasi,2019,2023,Alt,0.9037999999999999,Alt,No alt,Alt
+23,Sarrià,Sarrià-Sant Gervasi,2019,2023,Alt,0.9215333333333336,Alt,Alt,Alt
+24,les Tres Torres,Sarrià-Sant Gervasi,2019,2023,Alt,0.7396333333333334,Alt,Alt,Alt
+25,Sant Gervasi - la Bonanova,Sarrià-Sant Gervasi,2019,2023,Alt,0.9063666666666669,Alt,Alt,Alt
+26,Sant Gervasi - Galvany,Sarrià-Sant Gervasi,2019,2023,Alt,0.6282333333333333,Alt,Alt,Alt
+27,el Putxet i el Farró,Sarrià-Sant Gervasi,2019,2023,Alt,0.6282333333333333,Alt,Alt,Alt
+28,Vallcarca i els Penitents,Gràcia,2019,2023,No alt,0.6744333333333333,Alt,No alt,Alt
+29,el Coll,Gràcia,2019,2023,No alt,0.06523333333333334,No alt,No alt,No alt
+30,la Salut,Gràcia,2019,2023,Alt,0.7242,Alt,Alt,Alt
+31,la Vila de Gràcia,Gràcia,2019,2023,No alt,0.6723333333333332,Alt,Alt,Alt
+32,el Camp d'en Grassot i Gràcia Nova,Gràcia,2019,2023,No alt,0.7184,Alt,Alt,Alt
+33,el Baix Guinardó,Horta-Guinardó,2019,2023,No alt,0.2386000000000001,No alt,No alt,No alt
+34,Can Baró,Horta-Guinardó,2019,2023,No alt,0.01956666666666667,No alt,Alt,No alt
+35,el Guinardó,Horta-Guinardó,2019,2023,No alt,0.09313333333333335,No alt,No alt,No alt
+36,la Font d'en Fargues,Horta-Guinardó,2019,2023,Alt,0.36586666666666656,No alt,No alt,Alt
+37,el Carmel,Horta-Guinardó,2019,2023,No alt,0.05963333333333334,No alt,No alt,No alt
+38,la Teixonera,Horta-Guinardó,2019,2023,No alt,0.08036666666666668,No alt,No alt,No alt
+39,Sant Genís dels Agudells,Horta-Guinardó,2019,2023,No alt,0.1345,No alt,No alt,No alt
+40,Montbau,Horta-Guinardó,2019,2023,No alt,0.09273333333333333,No alt,No alt,No alt
+41,la Vall d'Hebron,Horta-Guinardó,2019,2023,No alt,0.17570000000000008,No alt,No alt,No alt
+42,la Clota,Horta-Guinardó,2019,2023,Alt,0.2416,No alt,No alt,No alt
+43,Horta,Horta-Guinardó,2019,2023,No alt,0.1036,No alt,No alt,No alt
+44,Vilapicina i la Torre Llobeta,Nou Barris,2019,2023,No alt,0.2577333333333333,No alt,No alt,Alt
+45,Porta,Nou Barris,2019,2023,No alt,0.16323333333333329,No alt,No alt,No alt
+46,el Turó de la Peira,Nou Barris,2019,2023,No alt,0.07193333333333334,No alt,No alt,No alt
+47,Can Peguera,Nou Barris,2019,2023,No alt,0.031799999999999995,No alt,No alt,No alt
+48,la Guineueta,Nou Barris,2019,2023,No alt,0.08186666666666667,No alt,No alt,No alt
+49,Canyelles,Nou Barris,2019,2023,No alt,0.21130000000000004,No alt,No alt,No alt
+50,les Roquetes,Nou Barris,2019,2023,No alt,0.01703333333333333,No alt,No alt,No alt
+51,Verdun,Nou Barris,2019,2023,No alt,0.07893333333333336,No alt,No alt,No alt
+52,la Prosperitat,Nou Barris,2019,2023,No alt,0.08120000000000002,No alt,No alt,No alt
+53,la Trinitat Nova,Nou Barris,2019,2023,No alt,0.059,No alt,No alt,No alt
+54,Torre Baró,Nou Barris,2019,2023,No alt,0.027499999999999997,No alt,No alt,No alt
+55,Ciutat Meridiana,Nou Barris,2019,2023,No alt,0.011766666666666668,No alt,No alt,No alt
+56,Vallbona,Nou Barris,2019,2023,No alt,4e-4,No alt,No alt,No alt
+57,la Trinitat Vella,Sant Andreu,2019,2023,No alt,0.011766666666666668,No alt,No alt,No alt
+58,Baró de Viver,Sant Andreu,2019,2023,No alt,0.008066666666666666,No alt,No alt,No alt
+59,el Bon Pastor,Sant Andreu,2019,2023,No alt,0.09853333333333335,No alt,No alt,No alt
+60,Sant Andreu,Sant Andreu,2019,2023,No alt,0.1252666666666667,No alt,No alt,No alt
+61,la Sagrera,Sant Andreu,2019,2023,No alt,0.33109999999999995,No alt,No alt,Alt
+62,el Congrés i els Indians,Sant Andreu,2019,2023,No alt,0.13556666666666672,No alt,No alt,No alt
+63,Navas,Sant Andreu,2019,2023,No alt,0.28539999999999993,No alt,No alt,Alt
+64,el Camp de l'Arpa del Clot,Sant Martí,2019,2023,No alt,0.3351,No alt,No alt,Alt
+65,el Clot,Sant Martí,2019,2023,Alt,0.1385333333333334,No alt,No alt,No alt
+66,el Parc i la Llacuna del Poblenou,Sant Martí,2019,2023,No alt,0.5428000000000002,Alt,No alt,Alt
+67,la Vila Olímpica del Poblenou,Sant Martí,2019,2023,Alt,0.5906333333333333,Alt,No alt,Alt
+68,el Poblenou,Sant Martí,2019,2023,No alt,0.22580000000000003,No alt,No alt,No alt
+69,Diagonal Mar i el Front Marítim del Poblenou,Sant Martí,2019,2023,No alt,0.6618000000000002,Alt,No alt,Alt
+70,el Besòs i el Maresme,Sant Martí,2019,2023,No alt,0.028633333333333334,No alt,No alt,No alt
+71,Provençals del Poblenou,Sant Martí,2019,2023,No alt,0.021599999999999998,No alt,No alt,No alt
+72,Sant Martí de Provençals,Sant Martí,2019,2023,No alt,0.06219999999999999,No alt,No alt,No alt
+73,la Verneda i la Pau,Sant Martí,2019,2023,No alt,0.017066666666666667,No alt,No alt,No alt
